@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -1363,10 +1364,23 @@ fun ScreenScaffold(
             Box(
                 modifier = (
                     if (fullBleedBackground) {
-                        // Sky-behind-cards: the backdrop fills the whole viewport (no band offset), so
-                        // the transparent content scrolls OVER a full-height sky. Identical to the lazy
-                        // twin's fullBleedBackground container.
-                        Modifier.fillMaxSize()
+                        // Sky-behind-cards (#3001): extend backdrop up behind the status bar AND all the
+                        // way to the bottom edge so there is no dark strip above or below the sky/image.
+                        Modifier
+                            .fillMaxSize()
+                            .layout { measurable, constraints ->
+                                val topPx = statusBarTop.roundToPx()
+                                val h = if (constraints.hasBoundedHeight) constraints.maxHeight + topPx else constraints.maxHeight
+                                val placeable = measurable.measure(
+                                    constraints.copy(
+                                        minHeight = if (constraints.hasBoundedHeight) h else constraints.minHeight,
+                                        maxHeight = h,
+                                    ),
+                                )
+                                layout(placeable.width, constraints.maxHeight) {
+                                    placeable.place(0, -topPx)
+                                }
+                            }
                     } else {
                         Modifier
                             .fillMaxWidth()
@@ -1474,7 +1488,12 @@ fun LazyScreenScaffold(
         LazyColumn(
             modifier = listModifier,
             state = listState,
-            contentPadding = PaddingValues(start = 28.dp, top = topPadding, end = 28.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(
+                start = 28.dp,
+                top = topPadding,
+                end = 28.dp,
+                bottom = 28.dp + BottomBarStyleStore.barHeightForContent(),
+            ),
             // #765: the shared inter-card spacing token by default (Today/Explore + the eager screens share
             // one uniform card rhythm); a caller may pass a tighter [rowSpacing] (the liquid Today does, for
             // the iOS-compact section rhythm).
@@ -1500,9 +1519,23 @@ fun LazyScreenScaffold(
             Box(
                 modifier = (
                     if (fullBleedBackground) {
-                        // Sky-behind-cards: the backdrop fills the whole viewport (covers under the status
-                        // bar already), so the transparent rows scroll OVER a full-height sky.
-                        Modifier.fillMaxSize()
+                        // Sky-behind-cards (#3001): extend backdrop up behind the status bar AND to the
+                        // bottom edge so there is no hard flat band at the status bar.
+                        Modifier
+                            .fillMaxSize()
+                            .layout { measurable, constraints ->
+                                val topPx = statusBarTop.roundToPx()
+                                val h = if (constraints.hasBoundedHeight) constraints.maxHeight + topPx else constraints.maxHeight
+                                val placeable = measurable.measure(
+                                    constraints.copy(
+                                        minHeight = if (constraints.hasBoundedHeight) h else constraints.minHeight,
+                                        maxHeight = h,
+                                    ),
+                                )
+                                layout(placeable.width, constraints.maxHeight) {
+                                    placeable.place(0, -topPx)
+                                }
+                            }
                     } else {
                         // Default: a top-anchored band bled up behind the status bar.
                         Modifier.fillMaxWidth().align(Alignment.TopCenter).offset(y = -statusBarTop)

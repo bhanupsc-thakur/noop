@@ -113,7 +113,8 @@ object DataRange {
      * restated here: the command table lives with the caller. Mirrors Swift `DataRange.acceptsReply`.
      */
     fun acceptsReply(frame: ByteArray, cmdOff: Int, opcode: Int, verdictOk: () -> Boolean): Boolean {
-        if (cmdOff < 0 || cmdOff >= frame.size) return false
+        if (cmdOff < 2 || cmdOff >= frame.size) return false
+        if ((frame[cmdOff - 2].toInt() and 0xFF) != PacketType.COMMAND_RESPONSE.rawValue) return false
         if ((frame[cmdOff].toInt() and 0xFF) != opcode) return false
         return verdictOk()
     }

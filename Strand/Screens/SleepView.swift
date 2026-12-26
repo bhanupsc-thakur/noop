@@ -245,14 +245,16 @@ struct SleepView: View {
                 // already-resolved group's entries — this just pre-fetches them all so the model build is sync.
                 let motions = await repo.sessionMotions(sessions: sessions)
                 guard !Task.isCancelled, refresh == repo.refreshSeq else { return }
+                let previousOffset = nightOffset
                 allSessions = sessions
                 habitualMidsleepSec = habitual
                 motionByStart = motions
-                nightOffset = 0
-                navNight = nil
                 modelKey = dataKey
                 navDaysCache = SleepModel.navDays(navSessions: navSessions)
                 model = buildModel()
+                let clampedOffset = min(previousOffset, max(0, navDaysCache.count - 1))
+                nightOffset = clampedOffset
+                navNight = clampedOffset == 0 ? nil : decodedNight(at: clampedOffset)
                 loadedSleepRefresh = refresh
                 observeResultChange()
             }
@@ -270,10 +272,23 @@ struct SleepView: View {
                     await repo.editSleepTimes(detectedStartTs: edit.detectedStartTs, oldEndTs: edit.wakeTs,
                                               storedStagesJSON: edit.stagesJSON,
                                               newStartTs: newBedTs, newEndTs: newWakeTs)
-                    // Re-score the day so the dashboard aggregates (Rest / recovery) honor the corrected
-                    // sleep window, not just the Sleep tab's session view; then refresh the read cache.
-                    await intelligence.analyzeRecent()
-                    await repo.refresh()
+                    // Immediately reload SleepView's session cache so the edited bedtime/wake and chart
+                    // update the moment Save dismisses, without waiting for the full 21-day rescore (#2943).
+                    let freshSessions = await repo.allSleepSessions()
+                    let freshMotions = await repo.sessionMotions(sessions: freshSessions)
+                    allSessions = freshSessions
+                    motionByStart = freshMotions
+                    modelKey = dataKey
+                    navDaysCache = SleepModel.navDays(navSessions: navSessions)
+                    model = buildModel()
+                    let clampedOffset = min(nightOffset, max(0, navDaysCache.count - 1))
+                    nightOffset = clampedOffset
+                    navNight = clampedOffset == 0 ? nil : decodedNight(at: clampedOffset)
+                    // Re-score recent days in the background so dashboard aggregates honor the edit.
+                    Task { @MainActor in
+                        await intelligence.analyzeRecent()
+                        await repo.refresh()
+                    }
                 }, onDelete: {
                     // Delete = the edit path minus the re-insert: drop this session so every metric
                     // recomputes immediately as if the night were never recorded, durably tombstoned so a

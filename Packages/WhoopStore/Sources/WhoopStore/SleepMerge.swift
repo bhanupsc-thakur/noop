@@ -47,8 +47,9 @@ public enum SleepMerge {
         out.reserveCapacity(imported.count + computed.count)
         for (day, imp) in importedByDay {
             if let comp = computedByDay[day],
-               dayRichness(comp) > dayRichness(imp) {
-                out.append(contentsOf: comp)   // richer computed day survives a stage-less import
+               (comp.contains(where: \.userEdited) && !imp.contains(where: \.userEdited))
+                || dayRichness(comp) > dayRichness(imp) {
+                out.append(contentsOf: comp)   // user-edited or richer computed day survives import
             } else {
                 out.append(contentsOf: imp)    // imported wins its day (unchanged rule)
             }

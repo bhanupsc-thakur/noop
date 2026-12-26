@@ -3239,8 +3239,12 @@ class WhoopRepository(
             val out = ArrayList<SleepSession>(imported.size + computed.size)
             for ((day, imp) in importedByDay) {
                 val comp = computedByDay[day]
-                if (comp != null && dayRichness(comp) > dayRichness(imp)) {
-                    out.addAll(comp)   // richer computed day survives a poorer import
+                if (comp != null && (
+                        (comp.any { it.userEdited } && imp.none { it.userEdited }) ||
+                            dayRichness(comp) > dayRichness(imp)
+                    )
+                ) {
+                    out.addAll(comp)   // user-edited or richer computed day survives import
                 } else {
                     out.addAll(imp)    // imported wins its day (unchanged rule)
                 }

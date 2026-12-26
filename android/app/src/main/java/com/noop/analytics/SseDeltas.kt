@@ -51,6 +51,7 @@ object SseDeltas {
             val choices = obj.optJSONArray("choices") ?: return null
             val first = choices.optJSONObject(0) ?: return null
             val delta = first.optJSONObject("delta") ?: return null
+            if (delta.isNull("content")) return null
             delta.optString("content").takeIf { it.isNotEmpty() }
         } catch (e: Exception) { null }
     }
@@ -67,8 +68,10 @@ object SseDeltas {
             val parts = content.optJSONArray("parts") ?: return null
             val sb = StringBuilder()
             for (i in 0 until parts.length()) {
-                val text = parts.optJSONObject(i)?.optString("text")
-                if (!text.isNullOrEmpty()) sb.append(text)
+                val part = parts.optJSONObject(i) ?: continue
+                if (part.optBoolean("thought", false) || part.isNull("text")) continue
+                val text = part.optString("text")
+                if (text.isNotEmpty()) sb.append(text)
             }
             sb.toString().takeIf { it.isNotEmpty() }
         } catch (e: Exception) { null }

@@ -45,10 +45,27 @@ final class VitalReadingsTableTests: XCTestCase {
     func testReadingDatesShowWeekdaysIncludingTodayAndYesterday() {
         let today = ISO8601DateFormatter().date(from: "2026-09-30T00:00:00Z")!
         let english = Locale(identifier: "en_US")
-        XCTAssertEqual(vitalReadingDateLabel("2026-09-30", now: today, locale: english), "Today · Wed")
-        XCTAssertEqual(vitalReadingDateLabel("2026-09-29", now: today, locale: english), "Yesterday · Tue")
-        XCTAssertEqual(vitalReadingDateLabel("2026-09-26", now: today, locale: english), "Sat 26 Sep")
-        XCTAssertEqual(vitalReadingDateLabel("bad-day", now: today, locale: english), "bad-day")
+        let utc = TimeZone(identifier: "UTC")!
+        XCTAssertEqual(vitalReadingDateLabel("2026-09-30", now: today, locale: english, timeZone: utc), "Today · Wed")
+        XCTAssertEqual(vitalReadingDateLabel("2026-09-29", now: today, locale: english, timeZone: utc), "Yesterday · Tue")
+        XCTAssertEqual(vitalReadingDateLabel("2026-09-26", now: today, locale: english, timeZone: utc), "Sat 26 Sep")
+        XCTAssertEqual(vitalReadingDateLabel("bad-day", now: today, locale: english, timeZone: utc), "bad-day")
+    }
+
+    func testReadingDateLabelsHonorLocalTimeZoneAheadAndBehindUtc() {
+        let english = Locale(identifier: "en_US")
+        // 2026-12-13T21:57:00Z is Monday 2026-12-14 07:57 in UTC+10 (before UTC midnight).
+        let utcPlus10 = TimeZone(secondsFromGMT: 10 * 3600)!
+        let morningAhead = ISO8601DateFormatter().date(from: "2026-12-13T21:57:00Z")!
+        XCTAssertEqual(vitalReadingDateLabel("2026-12-14", now: morningAhead, locale: english, timeZone: utcPlus10), "Today · Mon")
+        XCTAssertEqual(vitalReadingDateLabel("2026-12-13", now: morningAhead, locale: english, timeZone: utcPlus10), "Yesterday · Sun")
+        XCTAssertEqual(vitalReadingDateLabel("2026-12-12", now: morningAhead, locale: english, timeZone: utcPlus10), "Sat 12 Dec")
+
+        // 2026-12-15T03:00:00Z is Monday 2026-12-14 19:00 in UTC-8 (after UTC midnight).
+        let utcMinus8 = TimeZone(secondsFromGMT: -8 * 3600)!
+        let eveningBehind = ISO8601DateFormatter().date(from: "2026-12-15T03:00:00Z")!
+        XCTAssertEqual(vitalReadingDateLabel("2026-12-14", now: eveningBehind, locale: english, timeZone: utcMinus8), "Today · Mon")
+        XCTAssertEqual(vitalReadingDateLabel("2026-12-13", now: eveningBehind, locale: english, timeZone: utcMinus8), "Yesterday · Sun")
     }
 
     func testSourceLabelsResolvePerSample() {

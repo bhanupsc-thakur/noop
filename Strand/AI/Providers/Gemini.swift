@@ -40,8 +40,10 @@ struct GeminiClient: AIProviderClient {
               let parts = content["parts"] as? [[String: Any]] else {
             throw emptyReplyError(json)   // #1074: surface the provider's real error if the 200 body has one
         }
-        let text = parts.compactMap { $0["text"] as? String }.joined()
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = parts.compactMap { part -> String? in
+            if (part["thought"] as? Bool) == true { return nil }
+            return part["text"] as? String
+        }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw emptyReplyError(json) }   // #1074: friendlier empty-reply hint
         return text
     }

@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -248,7 +250,8 @@ fun SleepScreen(
     // `sleeps` in place WITHOUT touching `days`, so it must not reset the browse — keeping the
     // user on the night they just edited. (#160)
     var nightOffset by remember { mutableIntStateOf(0) }
-    LaunchedEffect(days, vm.activeStrapId) {
+    val sleepRefreshSeq by vm.sleepRefreshSeq.collectAsStateWithLifecycle()
+    LaunchedEffect(days, vm.activeStrapId, sleepRefreshSeq) {
         loadedSleepDays = null
         val strap = vm.activeStrapId
         val loaded = runCatching {
@@ -276,8 +279,9 @@ fun SleepScreen(
                 .sortedBy { it.effectiveStartTs }
         }.getOrDefault(emptyList())
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        val loadedDaysCount = loaded.groupBy { localDayString(it.endTs) }.size
         sleeps = loaded
-        nightOffset = 0
+        nightOffset = nightOffset.coerceIn(0, (loadedDaysCount - 1).coerceAtLeast(0))
         loadedSleepDays = days
         loadedSleepStrap = strap
     }
@@ -429,9 +433,13 @@ fun SleepScreen(
             sheetState = sheetState,
             containerColor = Palette.surfaceRaised,
             contentColor = Palette.textPrimary,
+            windowInsets = WindowInsets(0),
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(Metrics.space24),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(Metrics.space24),
                 verticalArrangement = Arrangement.spacedBy(Metrics.space16),
             ) {
                 Text(uiString(R.string.l10n_sleep_screen_good_morning_33e88869), style = NoopType.title2, color = Palette.textPrimary)
@@ -492,6 +500,7 @@ fun SleepScreen(
             sheetState = metricSheetState,
             containerColor = Palette.surfaceRaised,
             contentColor = Palette.textPrimary,
+            windowInsets = WindowInsets(0),
         ) {
             SleepMetricDetailSheetContent(
                 vm = vm,
@@ -826,7 +835,12 @@ fun SleepScreen(
                         // fragment) left the fragments defining the displayed bedtime and wake exactly
                         // where they were, so a corrected night looked unchanged. ONE plan drives both the
                         // optimistic copy and the durable write, so they cannot disagree.
-                        val group = night?.heroGroup.orEmpty().ifEmpty { listOf(s) }
+                        val heroGroup = night?.heroGroup.orEmpty()
+                        val group = if (heroGroup.any { it.deviceId == s.deviceId && it.startTs == s.startTs }) {
+                            heroGroup
+                        } else {
+                            listOf(s)
+                        }
                         val plan = SleepGroupEdit.plan(group, safeStart, safeEnd)
                         if (plan.clipped.isNotEmpty()) {
                             val edited = plan.clipped.associateBy { it.deviceId to it.startTs }
@@ -841,7 +855,7 @@ fun SleepScreen(
                             if (plan.dropped.isNotEmpty()) {
                                 sleepUndo = SleepUndoState(plan.dropped, fromEdit = true)
                             }
-                            scope.launch { vm.updateSleepGroupTimes(group, safeStart, safeEnd) }
+                            vm.commitSleepGroupEdit(group, safeStart, safeEnd)
                         }
                     } else {
                         // The clamp refused a future/inverted window. Never drop an edit silently (the nap
@@ -862,8 +876,8 @@ fun SleepScreen(
                     // everything undo needs to restore it into the original namespace.
                     sleeps = sleeps.filterNot { it.deviceId == s.deviceId && it.startTs == s.startTs }
                     sleepUndo = SleepUndoState(listOf(s), fromEdit = false)
+                    vm.commitDeleteSleepSession(s)
                     scope.launch {
-                        vm.deleteSleepSession(s)
                         dismissedSleeps = runCatching {
                             vm.repo.dismissedSleepsUnion(vm.activeStrapId)
                         }.getOrDefault(dismissedSleeps)

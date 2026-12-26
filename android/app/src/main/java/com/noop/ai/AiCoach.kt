@@ -687,6 +687,7 @@ class AiCoach(
             messages.put(JSONObject().put("role", m.role).put("content", m.text))
         }
 
+        val preferModern = prefersModernOpenAiParams(model)
         val (code, text) = executeOpenAiCompatible(
             provider = provider,
             url = url,
@@ -694,7 +695,7 @@ class AiCoach(
             messages = messages,
             key = key,
             customAuthHeader = customAuthHeader,
-            modernParams = false,
+            modernParams = preferModern,
         )
         val responseText = if (code in 200..299) {
             text
@@ -706,7 +707,7 @@ class AiCoach(
                 messages = messages,
                 key = key,
                 customAuthHeader = customAuthHeader,
-                modernParams = true,
+                modernParams = !preferModern,
             )
             if (retryCode !in 200..299) throw httpError(provider, retryCode, retryText)
             retryText
@@ -716,10 +717,8 @@ class AiCoach(
 
         val json = parse(responseText)
         val firstChoice = json.optJSONArray("choices")?.optJSONObject(0)
-        val content = firstChoice
-            ?.optJSONObject("message")
-            ?.optString("content")
-            ?.trim()
+        val msgObj = firstChoice?.optJSONObject("message")
+        val content = if (msgObj == null || msgObj.isNull("content")) null else msgObj.optString("content").trim()
 
         // Empty assistant content on a 200: some OpenAI-compatible servers (notably a model set by hand
         // that the provider doesn't offer) return the real error INSIDE a 200 body rather than a 4xx, so
@@ -728,11 +727,11 @@ class AiCoach(
 
         // Local servers (notably Ollama) stop with finish_reason "length" at the context-window edge
         // and give NO error, keep the partial text and append the actionable notice so it isn't silent.
-        val truncated = firstChoice.optString("finish_reason").lowercase() == "length"
+        val truncated = firstChoice?.optString("finish_reason")?.lowercase() == "length"
         return if (truncated) content + TRUNCATION_NOTE else content
     }
 
-    private fun executeOpenAiCompatible(
+    private fun buildOpenAiCompatibleRequest(
         provider: AiProvider,
         url: String,
         model: String,
@@ -740,10 +739,12 @@ class AiCoach(
         key: String?,
         customAuthHeader: CustomAiAuthHeader,
         modernParams: Boolean,
-    ): Pair<Int, String> {
+        stream: Boolean,
+    ): Request {
         val body = JSONObject()
             .put("model", model)
             .put("messages", messages)
+        if (stream) body.put("stream", true)
         if (modernParams) {
             // #1074: same 4096 cap as the standard path below. This modern-params leg fronts REASONING
             // models, which count hidden thinking tokens against max_completion_tokens — so 900 starved
@@ -765,8 +766,29 @@ class AiCoach(
             AiProvider.CUSTOM -> applyCustomAuthHeader(builder, key, customAuthHeader)
             else -> if (!key.isNullOrBlank()) builder.addHeader("Authorization", "Bearer $key")
         }
-        return execute(builder.build())
+        return builder.build()
     }
+
+    private fun executeOpenAiCompatible(
+        provider: AiProvider,
+        url: String,
+        model: String,
+        messages: JSONArray,
+        key: String?,
+        customAuthHeader: CustomAiAuthHeader,
+        modernParams: Boolean,
+    ): Pair<Int, String> = execute(
+        buildOpenAiCompatibleRequest(
+            provider = provider,
+            url = url,
+            model = model,
+            messages = messages,
+            key = key,
+            customAuthHeader = customAuthHeader,
+            modernParams = modernParams,
+            stream = false,
+        )
+    )
 
     private fun applyCustomAuthHeader(
         builder: Request.Builder,
@@ -865,12 +887,19 @@ class AiCoach(
         if (code !in 200..299) throw httpError(provider, code, text)
 
         val json = parse(text)
-        val content = json.optJSONArray("content")
-            ?.optJSONObject(0)
-            ?.optString("text")
-            ?.trim()
+        val blocks = json.optJSONArray("content")
+        val content = buildString {
+            if (blocks != null) {
+                for (i in 0 until blocks.length()) {
+                    val block = blocks.optJSONObject(i) ?: continue
+                    val blockType = block.optString("type", "")
+                    if (blockType.isNotEmpty() && blockType != "text") continue
+                    if (!block.isNull("text")) append(block.optString("text"))
+                }
+            }
+        }.trim()
 
-        if (content.isNullOrEmpty()) throw Exception(emptyReplyMessage(text))
+        if (content.isEmpty()) throw Exception(emptyReplyMessage(text))
         return content
     }
 
@@ -921,12 +950,18 @@ class AiCoach(
         val (code, text) = execute(request)
         if (code !in 200..299) throw httpError(provider, code, text)
 
-        // A reply can span several parts (thinking models emit more than one); join them.
+        // A reply can span several parts (thinking models emit more than one); join non-thought text.
         val parts = parse(text)
             .optJSONArray("candidates")?.optJSONObject(0)
             ?.optJSONObject("content")?.optJSONArray("parts")
         val reply = buildString {
-            if (parts != null) for (i in 0 until parts.length()) append(parts.optJSONObject(i)?.optString("text").orEmpty())
+            if (parts != null) {
+                for (i in 0 until parts.length()) {
+                    val part = parts.optJSONObject(i) ?: continue
+                    if (part.optBoolean("thought", false) || part.isNull("text")) continue
+                    append(part.optString("text"))
+                }
+            }
         }.trim()
 
         if (reply.isEmpty()) throw Exception(emptyReplyMessage(text))
@@ -937,8 +972,9 @@ class AiCoach(
     // K1: Streaming provider calls (SSE via OkHttp BufferedSource)
     // ---------------------------------------------------------------------------------------
 
-    /** Stream an OpenAI-compatible chat (OpenAI + Custom). Same body as [callOpenAiCompatible]'s
-     *  standard-params path, with `stream: true`. SSE parsed via [SseDeltas.openAiDelta]. */
+    /** Stream an OpenAI-compatible chat (OpenAI + Custom). Uses modern params (`max_completion_tokens`,
+     *  no `temperature`) upfront for GPT-5+/o-series models and retries once with the alternate shape
+     *  on a parameter-rejection HTTP 400. SSE parsed via [SseDeltas.openAiDelta]. */
     private fun callOpenAiCompatibleStream(
         provider: AiProvider,
         url: String,
@@ -953,21 +989,37 @@ class AiCoach(
         messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
         for (m in history) messages.put(JSONObject().put("role", m.role).put("content", m.text))
 
-        val body = JSONObject()
-            .put("model", model)
-            .put("messages", messages)
-            .put("temperature", 0.6)
-            .put("max_tokens", 4096)
-            .put("stream", true)
-            .toString()
-
-        val builder = Request.Builder().url(url).addHeader("Content-Type", "application/json")
-            .post(body.toRequestBody(JSON))
-        when (provider) {
-            AiProvider.CUSTOM -> applyCustomAuthHeader(builder, key, customAuthHeader)
-            else -> if (!key.isNullOrBlank()) builder.addHeader("Authorization", "Bearer $key")
+        val preferModern = prefersModernOpenAiParams(model)
+        val firstReq = buildOpenAiCompatibleRequest(
+            provider = provider,
+            url = url,
+            model = model,
+            messages = messages,
+            key = key,
+            customAuthHeader = customAuthHeader,
+            modernParams = preferModern,
+            stream = true,
+        )
+        val retry400Body = executeStreamingOrReturn400Body(firstReq, provider, onDelta) { payload ->
+            SseDeltas.openAiDelta(payload)
         }
-        executeStreaming(builder.build(), provider, onDelta) { payload -> SseDeltas.openAiDelta(payload) }
+        if (retry400Body != null) {
+            if (shouldRetryOpenAiModernParams(retry400Body)) {
+                val retryReq = buildOpenAiCompatibleRequest(
+                    provider = provider,
+                    url = url,
+                    model = model,
+                    messages = messages,
+                    key = key,
+                    customAuthHeader = customAuthHeader,
+                    modernParams = !preferModern,
+                    stream = true,
+                )
+                executeStreaming(retryReq, provider, onDelta) { payload -> SseDeltas.openAiDelta(payload) }
+            } else {
+                throw httpError(provider, 400, retry400Body)
+            }
+        }
     }
 
     /** Stream an Anthropic chat. Same body as [callAnthropic], with `stream: true`. SSE parsed
@@ -1034,6 +1086,51 @@ class AiCoach(
             .build()
 
         executeStreaming(request, provider, onDelta) { payload -> SseDeltas.geminiDelta(payload) }
+    }
+
+    /** Variant of [executeStreaming] that returns the raw body on HTTP 400 (before any delta is
+     *  emitted) so OpenAI-compatible streaming callers can retry with modern/legacy params. */
+    private fun executeStreamingOrReturn400Body(
+        request: Request,
+        provider: AiProvider,
+        onDelta: (String) -> Unit,
+        extractDelta: (String) -> String?,
+    ): String? {
+        try {
+            http.newCall(request).execute().use { resp ->
+                if (resp.code == 400) {
+                    return resp.body?.string().orEmpty()
+                }
+                if (resp.code !in 200..299) {
+                    val body = resp.body?.string().orEmpty()
+                    throw httpError(provider, resp.code, body)
+                }
+                val source = resp.body?.source()
+                    ?: throw Exception("The provider returned an empty streaming response.")
+                while (!source.exhausted()) {
+                    val line = source.readUtf8Line() ?: break
+                    val payload = SseDeltas.dataPayload(fromLine = line) ?: continue
+                    val delta = extractDelta(payload) ?: continue
+                    onDelta(delta)
+                }
+                return null
+            }
+        } catch (e: java.net.UnknownHostException) {
+            throw Exception("No internet connection. The coach needs a connection to reach the provider.")
+        } catch (e: java.net.SocketTimeoutException) {
+            throw Exception("The request timed out. Please check your connection and try again.")
+        } catch (e: javax.net.ssl.SSLException) {
+            throw Exception("A secure connection to the provider could not be established.")
+        } catch (e: java.io.IOException) {
+            val msg = e.message.orEmpty()
+            if (msg.contains("Cleartext", ignoreCase = true) && msg.contains("not permitted", ignoreCase = true)) {
+                throw Exception(
+                    "Plain http:// is blocked for that host. Use localhost, 127.0.0.1, 10.0.2.2, " +
+                        "a .local hostname, or switch the server to https://."
+                )
+            }
+            throw Exception(msg.ifBlank { "A network error occurred while streaming the reply." })
+        }
     }
 
     /** Execute a streaming SSE request, reading the body line-by-line. For each `data:` payload
@@ -1129,14 +1226,39 @@ class AiCoach(
         return if (isKeyRejection(code)) AiKeyRejectedException(message) else Exception(message)
     }
 
-    /** Pull the provider's error message out of an error JSON body, if present. */
+    /** Pull the provider's error message out of an error JSON body (object or Gemini array), if present. */
     private fun extractApiErrorMessage(body: String): String? {
-        if (body.isBlank()) return null
+        val trimmed = body.trim()
+        if (trimmed.isEmpty()) return null
+        fun fromObject(obj: JSONObject): String? {
+            obj.optJSONObject("error")?.let { err ->
+                if (!err.isNull("message")) {
+                    val m = err.optString("message").trim()
+                    if (m.isNotEmpty()) return m
+                }
+            }
+            if (!obj.isNull("message")) {
+                val m = obj.optString("message").trim()
+                if (m.isNotEmpty()) return m
+            }
+            if (!obj.isNull("detail")) {
+                val d = obj.optString("detail").trim()
+                if (d.isNotEmpty()) return d
+            }
+            return null
+        }
         return runCatching {
-            val obj = JSONObject(body)
-            // Both providers wrap errors as {"error": {"message": "..."}} (OpenAI) or
-            // {"type":"error","error":{"message":"..."}} (Anthropic).
-            obj.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() }
+            if (trimmed.startsWith("[")) {
+                val arr = JSONArray(trimmed)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val msg = fromObject(obj)
+                    if (msg != null) return@runCatching msg
+                }
+                null
+            } else {
+                fromObject(JSONObject(trimmed))
+            }
         }.getOrNull()
     }
 
@@ -1293,6 +1415,20 @@ class AiCoach(
                 }
             }
             return ids.distinct()
+        }
+
+        /**
+         * True for OpenAI GPT-5+/6+ and o-series reasoning models that expect `max_completion_tokens`
+         * and reject `max_tokens` or non-default `temperature`. Handles provider-prefixed gateway ids
+         * (e.g. `openai/gpt-5-mini`). Parity with Swift `openAIPrefersModernParams`.
+         */
+        internal fun prefersModernOpenAiParams(model: String): Boolean {
+            val base = model.trim().lowercase().substringAfterLast('/')
+            return base.startsWith("gpt-5") ||
+                base.startsWith("gpt-6") ||
+                base.startsWith("o1") ||
+                base.startsWith("o3") ||
+                base.startsWith("o4")
         }
 
         /**

@@ -78,7 +78,10 @@ public enum SseDeltas {
               let first = candidates.first,
               let content = first["content"] as? [String: Any],
               let parts = content["parts"] as? [[String: Any]] else { return nil }
-        let text = parts.compactMap { $0["text"] as? String }.joined()
+        let text = parts.compactMap { part -> String? in
+            if (part["thought"] as? Bool) == true { return nil }
+            return part["text"] as? String
+        }.joined()
         return text.isEmpty ? nil : text
     }
 

@@ -422,12 +422,24 @@ func vitalReadingRows(readings: [VitalReading], unit: String, strapDeviceId: Str
     }
 }
 
-/// Include the weekday so recovery readings can be matched to training days. UTC-fixed and localized;
-/// Today/Yesterday remain visible beside the date. Swift twin of Android's `vitalReadingDateLabel`.
-func vitalReadingDateLabel(_ day: String, now: Date = Date(), locale: Locale = AppLanguage.activeLocale) -> String {
+/// Include the weekday so recovery readings can be matched to training days. Day keys are local
+/// calendar dates ("yyyy-MM-dd"), so Today/Yesterday are resolved in `timeZone` (default `.current`)
+/// rather than UTC (#2975). Swift twin of Android's `vitalReadingDateLabel`.
+func vitalReadingDateLabel(_ day: String,
+                           now: Date = Date(),
+                           locale: Locale = AppLanguage.activeLocale,
+                           timeZone: TimeZone = .current) -> String {
     guard let date = parseDay(day) else { return day }
-    var cal = Calendar(identifier: .gregorian)
-    cal.timeZone = TimeZone(identifier: "UTC")!
+    var localCal = Calendar(identifier: .gregorian)
+    localCal.timeZone = timeZone
+    let dayKeyFmt = DateFormatter()
+    dayKeyFmt.calendar = localCal
+    dayKeyFmt.locale = Locale(identifier: "en_US_POSIX")
+    dayKeyFmt.timeZone = timeZone
+    dayKeyFmt.dateFormat = "yyyy-MM-dd"
+    let todayKey = dayKeyFmt.string(from: now)
+    let yesterdayKey = localCal.date(byAdding: .day, value: -1, to: now).map { dayKeyFmt.string(from: $0) }
+
     let formatter = DateFormatter()
     formatter.locale = locale
     formatter.timeZone = TimeZone(identifier: "UTC")
@@ -435,9 +447,8 @@ func vitalReadingDateLabel(_ day: String, now: Date = Date(), locale: Locale = A
     let dated = formatter.string(from: date)
     formatter.dateFormat = "EEE"
     let weekday = formatter.string(from: date)
-    if cal.isDate(date, inSameDayAs: now) { return "\(String(localized: "Today")) · \(weekday)" }
-    if let yesterday = cal.date(byAdding: .day, value: -1, to: now),
-       cal.isDate(date, inSameDayAs: yesterday) { return "\(String(localized: "Yesterday")) · \(weekday)" }
+    if day == todayKey { return "\(String(localized: "Today")) · \(weekday)" }
+    if let yesterdayKey, day == yesterdayKey { return "\(String(localized: "Yesterday")) · \(weekday)" }
     return dated
 }
 

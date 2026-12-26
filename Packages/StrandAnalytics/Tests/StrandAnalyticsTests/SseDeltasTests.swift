@@ -228,4 +228,14 @@ final class SseDeltasTests: XCTestCase {
         ]
         XCTAssertEqual(SseDeltas.reassemble(lines: lines, provider: .openAi), "ok")
     }
+
+    func testOpenAiNullContentReturnsNil() {
+        let payload = "{\"choices\":[{\"index\":0,\"delta\":{\"content\":null}}]}"
+        XCTAssertNil(SseDeltas.openAiDelta(payload))
+    }
+
+    func testGeminiSkipsThoughtParts() {
+        let payload = "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"internal thinking\",\"thought\":true},{\"text\":\"Visible answer\"}]}}]}"
+        XCTAssertEqual(SseDeltas.geminiDelta(payload), "Visible answer")
+    }
 }

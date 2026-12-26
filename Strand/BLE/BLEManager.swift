@@ -605,8 +605,26 @@ public final class BLEManager: NSObject, ObservableObject {
     /// Newest record unix the strap reports having (from the GET_DATA_RANGE response); refreshed each
     /// offload. Compared against our frontier to tell "stuck" from "off-wrist/caught-up".
     private var strapNewestTs: Int?
+    /// Oldest record unix the strap reports having (from GET_DATA_RANGE); seeded into Backfiller on
+    /// each offload session and cleared on disconnect so #547 session bounds survive beginBackfill().
+    private var strapOldestTs: Int?
     /// Fires if the strap goes silent mid-offload; re-armed on every frame during backfill.
     private var backfillTimeout: DispatchWorkItem?
+    /// One-shot per backfill session: SEND_HISTORICAL_DATA already fired (5/MG GET_DATA_RANGE gate +
+    /// 2s fail-open can both invoke sendHistoricalKick). Mirrors Android `historicalKickSent`.
+    private var historicalKickSent = false
+    /// Cancellable 2s fail-open fallback for the 5/MG GET_DATA_RANGE pre-offload gate.
+    private var dataRangeGateWorkItem: DispatchWorkItem?
+    /// Count of offload frames routed to Backfiller during the current session (for 5/MG 0-frame retry).
+    private var offloadFramesThisSession = 0
+    /// Bounded 5/MG zero-frame offload retries used in the current sync cycle (max 2).
+    private var whoop5HistoryAttempts = 0
+    /// Cancellable delayed 5/MG zero-frame offload retry work item.
+    private var whoop5HistoryRetryWorkItem: DispatchWorkItem?
+    /// Timestamp of the last readable live HR sample (0x2A37) for 5/MG lapsed-realtime re-arm (#1865).
+    private var lastLiveHrAt: Date?
+    /// One re-arm per silent-HR episode on 5/MG; cleared when a readable HR sample lands.
+    private var realtimeReArmedSinceHr = false
     /// Periodic re-trigger of the type-47 historical offload. This is the PRIMARY continuous metric
     /// source (mirrors how WHOOP syncs): the strap's 14-day biometric store is re-offloaded every
     /// `backfillIntervalSeconds` while connected+bonded, rather than once per connect. Started on
@@ -2375,6 +2393,7 @@ public final class BLEManager: NSObject, ObservableObject {
                 // only by probeDeviceConfigValues() (user-initiated, Test Centre gated).
                 || (DeviceConfigReadProbe.isReadOnlyOpcode(command.rawValue) && deviceConfigReport != nil)
                 || command == .sendHistoricalData || command == .historicalDataResult
+                || command == .getDataRange
                 || command == .setClock || command == .getClock
                 // Bounded Raw Data Collector only. These writes remain impossible unless the explicit
                 // user-started capture window is in flight; normal sync never enables this gate.
@@ -2585,7 +2604,10 @@ public final class BLEManager: NSObject, ObservableObject {
         // #42/#364: consecutiveAutoContinues > 0 means this offload is re-kicked after an EARLIER session in
         // the same burst banked rows — tell the backfiller so its no-cursor END reads as "caught up", not
         // "no banked history / charge to 100%". A fresh offload (count 0) keeps the honest guidance.
-        backfiller.begin(family: selectedModel.deviceFamily, continuedAfterRows: consecutiveAutoContinues > 0)
+        backfiller.begin(family: selectedModel.deviceFamily,
+                         continuedAfterRows: consecutiveAutoContinues > 0,
+                         sessionOldestUnix: strapOldestTs,
+                         sessionNewestUnix: strapNewestTs)
         backfilling = true
         state.backfilling = true
         state.syncChunksThisSession = 0
@@ -2595,21 +2617,49 @@ public final class BLEManager: NSObject, ObservableObject {
         state.consoleChunksThisSession = 0
         state.r22FlagsAccepted = 0
         state.deepPacketsThisSession = 0
+        offloadFramesThisSession = 0
+        historicalKickSent = false
+        dataRangeGateWorkItem?.cancel()
+        dataRangeGateWorkItem = nil
         historicalAckLogCounter = 0
+        if selectedModel.deviceFamily == .whoop5 {
+            // Query stored data range first on 5/MG (matching Android's hardware-validated gate) and
+            // fire SEND_HISTORICAL_DATA on its non-PENDING reply, with a 2s fail-open fallback so a
+            // swallowed GET_DATA_RANGE can never block history sync.
+            send(.getDataRange, payload: [], writeType: .withResponse)
+            let gate = DispatchWorkItem { [weak self] in
+                guard let self, self.backfilling, !self.historicalKickSent else { return }
+                self.log("Backfill: GET_DATA_RANGE unanswered — requesting history anyway (fail-open)")
+                self.sendHistoricalKick()
+            }
+            dataRangeGateWorkItem = gate
+            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(2), execute: gate)
+        } else {
+            sendHistoricalKick()
+        }
+        armBackfillTimeout()
+        log("Backfill: session started — historical offload requested")
+        return true
+    }
+
+    /// Fire SEND_HISTORICAL_DATA once per backfill session (5/MG range gate and fail-open both call).
+    private func sendHistoricalKick() {
+        guard !historicalKickSent else { return }
+        historicalKickSent = true
+        dataRangeGateWorkItem?.cancel()
+        dataRangeGateWorkItem = nil
         // Payload MUST be [0x00], NOT empty: verified on-device that this strap serves type-47 only with
         // [0x00] (empty → 0 frames on a clean stable link with ~2k records pending); the Mac ground-truth
         // offload (re/sync_openwhoop.py, re/diagnose_biometrics.py) uses [0x00] too. Plain offload — the
         // strap streams HISTORY_START → type-47 records → HISTORY_END (acked) … → HISTORY_COMPLETE.
         send(.sendHistoricalData, payload: [0x00], writeType: .withResponse)
-        armBackfillTimeout()
-        log("Backfill: session started — historical offload requested")
-        return true
     }
 
     /// Feed a frame to the Backfiller preserving exact arrival order. Frames are appended
     /// synchronously (delegate order) and drained sequentially in small slices, so START /
     /// data / END chunk assembly is never reordered while the UI still gets time to paint.
     private func routeBackfillFrame(_ frame: [UInt8]) {
+        offloadFramesThisSession += 1
         backfillFrameQueue.append(frame)
         guard !backfillDraining else { return }
         backfillDraining = true
@@ -2673,6 +2723,32 @@ public final class BLEManager: NSObject, ObservableObject {
         backfillTimeout?.cancel()
         let item = DispatchWorkItem { [weak self] in
             guard let self else { return }
+            // WHOOP 5/MG parity with Android: if zero offload frames arrived, the strap can swallow
+            // the first SEND_HISTORICAL_DATA request. Retry cleanly up to 2 attempts before declaring timeout.
+            if self.selectedModel.deviceFamily == .whoop5,
+               self.offloadFramesThisSession == 0,
+               self.whoop5HistoryAttempts < 2,
+               self.state.connected,
+               self.state.bonded {
+                self.whoop5HistoryAttempts += 1
+                self.backfiller?.timeoutFired()
+                self.backfilling = false
+                self.state.backfilling = false
+                self.state.syncChunksThisSession = 0
+                self.dataRangeGateWorkItem?.cancel()
+                self.dataRangeGateWorkItem = nil
+                self.backfillTimeout?.cancel()
+                self.backfillTimeout = nil
+                self.backfillFrameQueue.removeAll()
+                self.log("Backfill: no history frames arrived — retrying request (attempt \(self.whoop5HistoryAttempts + 1))")
+                let retry = DispatchWorkItem { [weak self] in
+                    self?.requestSync(.autoContinue)
+                }
+                self.whoop5HistoryRetryWorkItem?.cancel()
+                self.whoop5HistoryRetryWorkItem = retry
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(700), execute: retry)
+                return
+            }
             self.backfiller?.timeoutFired()
             self.exitBackfilling(reason: "timeout")
         }
@@ -2737,6 +2813,8 @@ public final class BLEManager: NSObject, ObservableObject {
         lastOffloadFrameAt = Date()
         backfillTimeout?.cancel()
         backfillTimeout = nil
+        dataRangeGateWorkItem?.cancel()
+        dataRangeGateWorkItem = nil
         backfillFrameQueue.removeAll()
         log("Backfill: session ended — reason=\(reason)"
             + BLEManager.sessionEndedOutcome(reason: reason,
@@ -2834,6 +2912,23 @@ public final class BLEManager: NSObject, ObservableObject {
         let persistedSensorRows = (backfiller?.sessionRowsPersisted ?? 0) > 0
         if persistedSensorRows { consecutiveEmptyOffloads = 0 }
         else if consecutiveAutoContinues == 0 { consecutiveEmptyOffloads += 1 }
+        // #57 debug: record write-health for EVERY offload exit (matching Android) so productive timeout
+        // exits and persist stalls outside HISTORY_COMPLETE are reflected accurately.
+        let writeHealthDefaults = UserDefaults.standard
+        let writeHealthOkKey = LastSyncAttribution.writeHealthPrefKey(
+            peripheralId: peripheral?.identifier.uuidString, kind: "lastWriteOkAt")
+        let writeHealthStalledKey = LastSyncAttribution.writeHealthPrefKey(
+            peripheralId: peripheral?.identifier.uuidString, kind: "lastWriteStalledAt")
+        if persistedSensorRows {
+            let nowTs = Date().timeIntervalSince1970
+            writeHealthDefaults.set(nowTs, forKey: "sync.lastWriteOkAt")
+            if let k = writeHealthOkKey { writeHealthDefaults.set(nowTs, forKey: k) }
+        }
+        if backfiller?.persistStalled == true {
+            let nowTs = Date().timeIntervalSince1970
+            writeHealthDefaults.set(nowTs, forKey: "sync.lastWriteStalledAt")
+            if let k = writeHealthStalledKey { writeHealthDefaults.set(nowTs, forKey: k) }
+        }
         if reason == "HISTORY_COMPLETE" {
             state.lastSyncedAt = Date().timeIntervalSince1970
             // #77 / #91: a sync that COMPLETED but discarded records must not read as a clean
@@ -2861,31 +2956,6 @@ public final class BLEManager: NSObject, ObservableObject {
             // free text below). Set on EVERY HISTORY_COMPLETE, not just the empty branch, so a productive
             // sync clears it immediately.
             state.sustainedEmptyOffload = sustainedEmpty
-            // #57 debug: write-health for the export. Distinguish "rows actually landed" from "an offload
-            // STALLED on a persist failure" — the latter (usually a restore without a restart) is otherwise
-            // invisible in a report that just shows "0 synced".
-            let du = UserDefaults.standard
-            // Per strap, not per install. The global keys reported one strap's write health on another's
-            // screen — see LastSyncAttribution. This site has the peripheral, so it is the one place that
-            // can attribute them honestly (same argument as #1634's firmware write).
-            let whoOk = LastSyncAttribution.writeHealthPrefKey(peripheralId: peripheral?.identifier.uuidString,
-                                                               kind: "lastWriteOkAt")
-            let whoStalled = LastSyncAttribution.writeHealthPrefKey(peripheralId: peripheral?.identifier.uuidString,
-                                                                    kind: "lastWriteStalledAt")
-            // The global keys are STILL written, deliberately, exactly as `noop.lastFirmware` still is
-            // (FrameRouter). DebugDataDiagnostics.strapStateLines is sync and prefs-only by contract, so it
-            // cannot resolve per device — and dropping the global write would not make that line
-            // per-device, it would freeze it at whatever it held before the upgrade and then read "no rows
-            // ever persisted" forever, for everyone. A stale global is the smaller lie than a dead one, and
-            // every reader that CAN attribute prefers the per-device key.
-            if (backfiller?.sessionRowsPersisted ?? 0) > 0 {
-                du.set(Date().timeIntervalSince1970, forKey: "sync.lastWriteOkAt")
-                if let k = whoOk { du.set(Date().timeIntervalSince1970, forKey: k) }
-            }
-            if backfiller?.persistStalled == true {
-                du.set(Date().timeIntervalSince1970, forKey: "sync.lastWriteStalledAt")
-                if let k = whoStalled { du.set(Date().timeIntervalSince1970, forKey: k) }
-            }
             if unarchived > 0 {
                 state.lastSyncError = "Synced, but \(archived + unarchived) record(s) couldn't be decoded (unrecognised strap firmware layout), and the on-device archive is full - the \(unarchived) newest weren't preserved. Please share a strap log so the layout can be mapped."
             } else if archived > 0 {
@@ -2967,6 +3037,16 @@ public final class BLEManager: NSObject, ObservableObject {
             // 6-per-connection cap. The streak is cleared only once shouldAutoContinue proves we're actually
             // caught up — inside maybeAutoContinueBackfill's else path, fired below for BOTH exit reasons.
         } else if reason == "timeout" {
+            // Productive timeout: a strap that drained real sensor rows and exited on the 60s idle cap
+            // genuinely synced fresh data — stamp lastSyncedAt so the UI stops reading stale/Never.
+            if persistedSensorRows {
+                let nowTs = Date().timeIntervalSince1970
+                state.lastSyncedAt = nowTs
+                if let key = LastSyncAttribution.prefKey(peripheralId: peripheral?.identifier.uuidString) {
+                    UserDefaults.standard.set(nowTs, forKey: key)
+                }
+                UserDefaults.standard.set(nowTs, forKey: "lastSyncedAt")
+            }
             // #580: distinguish a genuine WHOOP-4 "strap went quiet mid-sync" from a WHOOP 5/MG whose
             // firmware acks SEND_HISTORICAL_DATA but never emits a single type-0x2F offload frame. The
             // 5/MG case isn't a failure — live HR is streaming fine over 0x2A37, the history offload is
@@ -2977,7 +3057,10 @@ public final class BLEManager: NSObject, ObservableObject {
                 rows: backfiller?.sessionRowsPersisted ?? 0,
                 deepPackets: state.deepPacketsThisSession)
             if selectedModel.deviceFamily == .whoop5 {
-                let crossed = whoop5EmptyOffload.recordOffload(bankedRecords: bankedThisOffload)
+                let whoop5BankedSensorData = state.decodedChunksThisSession > 0
+                    || persistedSensorRows
+                    || state.deepPacketsThisSession > 0
+                let crossed = whoop5EmptyOffload.recordOffload(bankedRecords: whoop5BankedSensorData)
                 if whoop5EmptyOffload.historyEmpty {
                     // Honest home state (#580): NOT a sync error — connected + live HR, history experimental.
                     state.historySyncExperimental = true
@@ -4902,6 +4985,18 @@ public final class BLEManager: NSObject, ObservableObject {
             }
         }
         reconcileRealtime()   // recomputes wantsRealtime from the fresh predicate; toggles only on an edge
+        // #1865 parity with Android: if a bonded 5/MG wants realtime HR and no live HR arrived for >= 180s
+        // while armed (e.g. battery polls kept lastDataAt fresh so the link wasn't bounced), re-arm once.
+        if selectedModel.deviceFamily == .whoop5 {
+            let hrSilentSec = lastLiveHrAt.map { Date().timeIntervalSince($0) }
+                ?? realtimeArmedAt.map { Date().timeIntervalSince($0) } ?? 0
+            if wantsRealtime && realtimeArmed && !realtimeReArmedSinceHr && hrSilentSec >= 180 {
+                realtimeReArmedSinceHr = true
+                log("No live HR for \(Int(hrSilentSec))s while armed — re-arming the 5/MG realtime stream (#1865)")
+                send(.toggleRealtimeHR, payload: [0x01], writeType: .withResponse)
+            }
+            return
+        }
         // The command pings below are WHOOP4-framed; a 5/MG link drops them at the send() guard, so
         // skip them for 5/MG (it keeps the experimental strap log clean — re-subscribe + the 120s
         // bounce above are what keep a 5/MG link healthy).
@@ -4980,6 +5075,9 @@ public final class BLEManager: NSObject, ObservableObject {
                                        clockUntrusted: clockUntrusted) else {
             log("Backfill: \(trigger) skipped (rate-limited; last \(last.map { Int(now - $0) } ?? -1)s ago)")
             return
+        }
+        if trigger != .autoContinue {
+            whoop5HistoryAttempts = 0
         }
         if beginBackfill() {
             UserDefaults.standard.set(now, forKey: BLEManager.backfillLastAtKey)
@@ -5733,6 +5831,8 @@ public final class BLEManager: NSObject, ObservableObject {
         // live perf: only publish on a real change so a steady resting HR doesn't re-render the whole
         // Live console every second.
         if readable {
+            lastLiveHrAt = Date()
+            realtimeReArmedSinceHr = false
             state.noteReadableHeartRate()
             if state.heartRate != m.hr { state.heartRate = m.hr }
         }
@@ -6377,6 +6477,17 @@ extension BLEManager: @preconcurrency CBCentralManagerDelegate {
         state.sustainedEmptyOffload = false
         backfillTimeout?.cancel()
         backfillTimeout = nil
+        dataRangeGateWorkItem?.cancel()
+        dataRangeGateWorkItem = nil
+        whoop5HistoryRetryWorkItem?.cancel()
+        whoop5HistoryRetryWorkItem = nil
+        historicalKickSent = false
+        offloadFramesThisSession = 0
+        whoop5HistoryAttempts = 0
+        strapNewestTs = nil
+        strapOldestTs = nil
+        lastLiveHrAt = nil
+        realtimeReArmedSinceHr = false
         backfillFrameQueue.removeAll()
         backfillDraining = false
         backfillTimer?.cancel()
@@ -6989,8 +7100,8 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
                 // GET_CLOCK's reply rides the puffin notify chars and never touches the WHOOP4
                 // clockRef correlation path. The 1.5s deferral below keeps clock-before-history.
                 // Hardware-validated ordering (#78 fork).
-                send(.setClock, payload: BLEManager.setClockPayload())
-                send(.getClock, payload: [])
+                send(.setClock, payload: BLEManager.setClockPayload(), writeType: .withResponse)
+                send(.getClock, payload: [], writeType: .withResponse)
                 // #1823: say what was SENT, not what resulted. This previously read "clock synced —
                 // strap can persist history now", logged before any reply had arrived, so a log could
                 // assert the clock was set while the Devices readout said 1970/71. The strap's actual
@@ -7256,7 +7367,10 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
             // Also surface the OLDEST banked record so one connect shows the full backlog SPAN (#364).
             let oldest = BLEManager.dataRangeOldestUnix(from: frame)
             if let oldest, oldest < newest {
-                if feedsSync { backfiller?.sessionOldestUnix = oldest }   // #547: closes the session-relative window
+                if feedsSync {
+                    strapOldestTs = oldest
+                    backfiller?.sessionOldestUnix = oldest   // #547: closes the session-relative window
+                }
                 let spanDays = (newest - oldest) / 86_400
                 log("Strap banked history span: \(d.string(from: Date(timeIntervalSince1970: TimeInterval(oldest)))) → newest (~\(spanDays) day\(spanDays == 1 ? "" : "s") of backlog, drained oldest-first)")
             }
@@ -7639,10 +7753,13 @@ extension BLEManager: @preconcurrency CBPeripheralDelegate {
                     if frame.count > 10, frame[8] == 0x24,
                        DataRange.acceptsReply(frame, cmdOff: 10, opcode: WhoopCommand.getDataRange.rawValue,
                                               verdictOK: parseFrame(frame, family: .whoop5).ok) {
-                        // feedsSync: false — #695 diagnostic-only on 5/MG: log the dump/backlog/newest/oldest so
-                        // a strap log validates the decode, but DON'T feed strapNewestTs/backfill/state yet.
-                        // Flip to true once a real 5.0/MG strap confirms the newest/oldest are correct.
-                        handleDataRangeResponse(frame, cmdOff: 10, feedsSync: false)
+                        // Parity with Android (#695): feed strapNewestTs / #547 session bounds /
+                        // historyPendingSync on 5/MG and release the pre-offload gate on non-PENDING replies.
+                        handleDataRangeResponse(frame, cmdOff: 10, feedsSync: true)
+                        if backfilling, !historicalKickSent, !DataRange.isPendingResponse(frame, cmdOff: 10) {
+                            log("Backfill: GET_DATA_RANGE SUCCESS — requesting history")
+                            sendHistoricalKick()
+                        }
                     }
                     // NOTE: we deliberately do NOT ingest live 5/MG REALTIME_DATA into the Collector
                     // here. For a 5/MG the standard 0x2A37 Heart-Rate profile is already the RELIABLE,
