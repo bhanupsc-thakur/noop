@@ -2828,4 +2828,46 @@
     <string name="raw_diag_ecg_probe_running">Una acquisizione potrebbe essere ancora attiva su questo strap. Il verdetto va nello strap log.</string>
     <string name="today_customize_live_session_availability">Compare oggi se le sessioni in diretta sono attivate nelle Impostazioni o una sessione è attiva.</string>
     <string name="l10n_app_changelog_today_your_way_heart_rate_any_5e1308b3">Oggi a modo tuo, frequenza cardiaca leggibile da ogni app e l\'italiano</string>
+    <!-- NOOP 10x upgrade strings -->
+    <string name="brief_title">Riepilogo giornaliero</string>
+    <string name="brief_offline_badge">Sul dispositivo · Nessuna chiave API</string>
+    <string name="brief_effort_target">Obiettivo di sforzo</string>
+    <string name="brief_sleep_plan">Piano del sonno</string>
+    <string name="brief_data_completeness">Completezza dei dati</string>
+    <string name="brief_bedtime">Ora di coricarsi</string>
+    <string name="brief_wind_down">Rilassamento</string>
+    <string name="brief_target_sleep">Sonno obiettivo</string>
+    <string name="brief_time_in_bed">Tempo a letto</string>
+    <string name="brief_remaining">Rimanente</string>
+    <string name="brief_wake">Risveglio</string>
+    <string name="brief_zone_calibrating">Calibrazione</string>
+    <string name="brief_zone_restorative">Rigenerante</string>
+    <string name="brief_zone_maintain">Mantenimento</string>
+    <string name="brief_zone_optimal_build">Sviluppo ottimale</string>
+    <string name="brief_zone_peak_push">Spinta massima</string>
+    <string name="brief_status_under">Sotto l\'obiettivo</string>
+    <string name="brief_status_in_zone">Nella zona obiettivo</string>
+    <string name="brief_status_over">Sopra l\'obiettivo</string>
+    <string name="brief_limiter_illness">Segnale di avviso</string>
+    <string name="brief_limiter_low_charge">Carica bassa</string>
+    <string name="brief_limiter_acwr">Picco di carico</string>
+    <string name="brief_limiter_monotony">Scarsa varietà</string>
+    <string name="brief_limiter_fatigue">Fatica elevata</string>
+    <string name="brief_limiter_sleep_debt">Debito di sonno</string>
+    <string name="brief_ask_coach">Chiedi al coach sul riepilogo di oggi</string>
+    <string name="brief_finding_whoop5_cal">WHOOP 5.0/MG ha una memoria interna ridotta (%1$d/%2$d notti di base). Indossalo di notte e sincronizza ogni giorno, oppure importa i dati WHOOP.</string>
+    <string name="brief_finding_baseline_building">Creazione della baseline personale (%1$d/%2$d notti). I punteggi migliorano nelle prime due settimane.</string>
+    <string name="brief_finding_hr_only_sleep">Stanotte è stata registrata solo la frequenza cardiaca — stringi il cinturino per HRV e FC a riposo.</string>
+    <string name="brief_finding_sparse_motion">Il sonno di stanotte ha pochi dati di movimento, quindi l\'affidabilità delle fasi è ridotta.</string>
+    <string name="brief_finding_rr_overcount">I battiti R-R notturni hanno superato la soglia di verifica, quindi l\'HRV non è stata mostrata.</string>
+    <string name="brief_finding_sparse_effort">Lo sforzo di oggi si basa ancora su pochi dati cardiaci — continua a indossare il cinturino.</string>
+    <string name="brief_finding_spo2_import">L\'ossigeno nel sangue su WHOOP 5.0/MG arriva tramite esportazione dati WHOOP, non via Bluetooth live.</string>
+    <string name="more_search_screens">Cerca schermate</string>
+    <string name="more_no_matching_screens">Nessuna schermata corrispondente</string>
+    <string name="workout_zone_colored_curve">Curva colorata per zone</string>
+    <string name="sleep_tonights_plan">Piano del sonno per stanotte</string>
+    <string name="workouts_daily_effort_target">Obiettivo di sforzo giornaliero</string>
+    <string name="trends_tl_tooltip_form">CTL %1$s · ATL %2$s · Forma %3$s</string>
+    <string name="coach_clear_conversation_button">Cancella conversazione</string>
 </resources>
+

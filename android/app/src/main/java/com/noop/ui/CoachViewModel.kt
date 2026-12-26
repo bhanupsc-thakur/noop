@@ -114,14 +114,21 @@ class CoachViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _suggestions = MutableStateFlow(com.noop.analytics.CoachSuggestions.fallback)
     /**
-     * Contextual composer chips derived from today's bands (byte-twin of the Swift
-     * `AICoachEngine.suggestions`). Refreshed by [refreshSuggestions]; the UI calls it when the
-     * chat is empty so a fresh sync immediately updates the chips. Falls back to the generic set
-     * when there is no usable data.
+     * Contextual composer chips derived from today's synthesized Daily Brief (byte-twin of Swift
+     * `AICoachEngine.suggestions`). Refreshed by [refreshSuggestions]; falls back to the generic
+     * set when there is no usable data.
      */
     val suggestions: StateFlow<List<String>> = _suggestions.asStateFlow()
 
-    /** K7: Follow-up chips shown after each assistant reply. Static, byte-twin of the Swift list. */
+    private val _dailyBrief = MutableStateFlow<com.noop.analytics.DailyBriefEngine.Brief?>(null)
+    /** Offline zero-API-key daily physiological brief synthesized from on-device metrics. */
+    val dailyBrief: StateFlow<com.noop.analytics.DailyBriefEngine.Brief?> = _dailyBrief.asStateFlow()
+
+    private val _dynamicFollowUpSuggestions = MutableStateFlow(aiCoach.followUpSuggestions)
+    /** Data-aware follow-up chips shown after each assistant reply. */
+    val dynamicFollowUpSuggestions: StateFlow<List<String>> = _dynamicFollowUpSuggestions.asStateFlow()
+
+    /** K7: Static follow-up chips fallback (kept for compatibility). */
     val followUpSuggestions: List<String> = aiCoach.followUpSuggestions
 
     /**
@@ -139,11 +146,22 @@ class CoachViewModel(app: Application) : AndroidViewModel(app) {
         return systemPromptTokens + contextTokens + historyTokens + draftTokens
     }
 
-    /** Recompute the contextual chips from the current on-device days. Best-effort; never throws. */
+    /** Recompute the offline daily brief and contextual chips from current on-device days. Best-effort. */
     fun refreshSuggestions() {
+        val ctx = getApplication<Application>().applicationContext
         viewModelScope.launch {
-            _suggestions.value = runCatching { aiCoach.suggestions() }
-                .getOrDefault(com.noop.analytics.CoachSuggestions.fallback)
+            val brief = runCatching { aiCoach.dailyBrief(ctx) }.getOrNull()
+            _dailyBrief.value = brief
+            _suggestions.value = if (brief != null) {
+                com.noop.analytics.CoachSuggestions.smartSuggestions(brief)
+            } else {
+                com.noop.analytics.CoachSuggestions.fallback
+            }
+            _dynamicFollowUpSuggestions.value = if (brief != null) {
+                com.noop.analytics.CoachSuggestions.followUpSuggestions(brief)
+            } else {
+                aiCoach.followUpSuggestions
+            }
         }
     }
 
@@ -626,7 +644,7 @@ class CoachViewModel(app: Application) : AndroidViewModel(app) {
                 WhoopRepository(WhoopDatabase.get(app.applicationContext)).upsertJournal(
                     listOf(
                         JournalEntry(
-                            deviceId = (app as NoopApplication).activeDeviceId,
+                            deviceId = "noop-journal",
                             day = day,
                             question = "Coach advice",
                             answeredYes = true,

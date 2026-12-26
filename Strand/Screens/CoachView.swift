@@ -64,6 +64,11 @@ struct CoachView: View {
                        // tabs carry, so Coach sits in one atmosphere. Static + non-interactive; the frosted
                        // message/setup cards below sit on the opaque canvas and stay legible.
                        topBackground: liquidScaffoldSky()) {
+            DailyBriefCard(
+                brief: coach.dailyBrief,
+                canAskCoach: coach.isConfigured && !coach.sending,
+                onAskCoach: { prompt in send(prompt) }
+            )
             if coach.isConfigured {
                 connectedHeader
                 transcript
@@ -708,12 +713,11 @@ struct CoachView: View {
         return last.role == .assistant
     }
 
-    /// K7: Follow-up suggestion chips shown after each assistant reply, so the user can dig
-    /// deeper without typing. Uses the static `AICoachEngine.followUpSuggestions` list.
+    /// K7: Follow-up suggestion chips shown after each assistant reply, tailored to today's active levers.
     private var followUpChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(AICoachEngine.followUpSuggestions, id: \.self) { prompt in
+                ForEach(coach.dynamicFollowUpSuggestions, id: \.self) { prompt in
                     Button {
                         send(prompt)
                     } label: {

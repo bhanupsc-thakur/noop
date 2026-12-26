@@ -4181,8 +4181,15 @@ private fun YourCardsSection(
     var showCoachLauncher by remember { mutableStateOf(false) }
     if (showCoachLauncher) {
         val ctx = LocalContext.current
+        val launcherPrompts = remember(day) {
+            val brief = com.noop.analytics.DailyBriefEngine.build(
+                com.noop.analytics.DailyBriefEngine.Inputs(days = listOfNotNull(day)),
+            )
+            com.noop.analytics.CoachSuggestions.smartSuggestions(brief)
+        }
         CoachLauncherSheet(
             isConfigured = AiKeyStore.hasKey(ctx),
+            suggestions = launcherPrompts,
             onPick = { prompt ->
                 showCoachLauncher = false
                 CoachHandoff.pendingPrompt = prompt

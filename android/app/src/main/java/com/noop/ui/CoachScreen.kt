@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
@@ -81,8 +82,11 @@ fun CoachScreen(vm: CoachViewModel = viewModel(), onOpenSettings: () -> Unit = {
     val keyVersion by vm.keyVersion.collectAsStateWithLifecycle()
     val provider by vm.provider.collectAsStateWithLifecycle()
     val customConnected by vm.customConnected.collectAsStateWithLifecycle()
+    val dailyBrief by vm.dailyBrief.collectAsStateWithLifecycle()
+    val sending by vm.sending.collectAsStateWithLifecycle()
     // Re-evaluate the gate whenever the stored key, provider, or custom-connect state changes.
     val configured = remember(keyVersion, provider, customConnected) { vm.isConfigured(context) }
+    LaunchedEffect(Unit) { vm.refreshSuggestions() }
     // #1862: a question handed over by the Today launcher sheet. Consumed once — `consume()` clears it —
     // so a recomposition cannot resend it, and only when the coach can actually send, so an unconfigured
     // handoff degrades to showing setup rather than a failed request. Swift twin: CoachView's task.
@@ -106,6 +110,13 @@ fun CoachScreen(vm: CoachViewModel = viewModel(), onOpenSettings: () -> Unit = {
         // down (Today / Trends / Sleep / metric-detail parity - same two prefs, same two behaviours).
         fullBleedBackground = screenBackdropFullBleed(showDayCycleBackground, skyBehindCards),
     ) {
+        dailyBrief?.let { brief ->
+            DailyBriefCard(
+                brief = brief,
+                canAskCoach = configured && !sending,
+                onAskCoach = { prompt -> vm.send(context, prompt) },
+            )
+        }
         if (!configured) {
             CoachSetup(vm = vm)
         } else {
@@ -276,6 +287,7 @@ private fun CoachChat(vm: CoachViewModel, onOpenSettings: () -> Unit) {
     val provider by vm.provider.collectAsStateWithLifecycle()
     val model by vm.model.collectAsStateWithLifecycle()
     val suggestions by vm.suggestions.collectAsStateWithLifecycle()
+    val followUpSuggestions by vm.dynamicFollowUpSuggestions.collectAsStateWithLifecycle()
     // K15: the composer draft is persisted to SharedPreferences so it survives an app relaunch.
     // Restored on first composition, saved on every change. Keyed identically to the iOS twin.
     val draftPrefs = remember { context.getSharedPreferences("noop_coach_draft", android.content.Context.MODE_PRIVATE) }
@@ -377,6 +389,23 @@ private fun CoachChat(vm: CoachViewModel, onOpenSettings: () -> Unit) {
                         .padding(6.dp)
                         .size(20.dp),
                 )
+                if (messages.isNotEmpty()) {
+                    Spacer(Modifier.width(4.dp))
+                    val clearInteraction = remember { MutableInteractionSource() }
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = uiString(R.string.coach_clear_conversation_button),
+                        tint = Palette.textSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .liquidPress(clearInteraction)
+                            .clickable(interactionSource = clearInteraction, indication = null) {
+                                showClearConfirm = true
+                            }
+                            .padding(6.dp)
+                            .size(20.dp),
+                    )
+                }
                 Spacer(Modifier.width(4.dp))
                 val disconnectInteraction = remember { MutableInteractionSource() }
                 Text(
@@ -411,7 +440,7 @@ private fun CoachChat(vm: CoachViewModel, onOpenSettings: () -> Unit) {
             )
         }
 
-        // Transcript or empty-state with suggested prompts.
+        // Transcript or empty-state with suggested prompts (1-tap send, matching Apple CoachView).
         if (messages.isEmpty()) {
             NoopCard(padding = 18.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -419,7 +448,10 @@ private fun CoachChat(vm: CoachViewModel, onOpenSettings: () -> Unit) {
                         uiString(R.string.l10n_coach_screen_ask_anything_about_your_recent_recovery_e6c287ca),
                         style = NoopType.subhead, color = Palette.textSecondary,
                     )
-                    SuggestedPrompts(prompts = suggestions, onPick = { input = it })
+                    SuggestedPrompts(
+                        prompts = suggestions,
+                        onPick = { prompt -> if (!sending) vm.send(context, prompt) },
+                    )
                 }
             }
         } else {
@@ -428,7 +460,10 @@ private fun CoachChat(vm: CoachViewModel, onOpenSettings: () -> Unit) {
                 if (sending) ThinkingBubble()
                 // K7: follow-up suggestion chips after each assistant reply (when not mid-send).
                 if (!sending && messages.isNotEmpty() && messages.last().role == "assistant") {
-                    SuggestedPrompts(prompts = vm.followUpSuggestions, onPick = { input = it })
+                    SuggestedPrompts(
+                        prompts = followUpSuggestions,
+                        onPick = { prompt -> vm.send(context, prompt) },
+                    )
                 }
             }
         }

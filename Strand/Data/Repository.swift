@@ -2094,6 +2094,15 @@ final class Repository: ObservableObject {
         return DeviceFamily.isWhoop5Registry(model: d?.model, brand: d?.brand)
     }
 
+    /// Resolve the active strap's WHOOP hardware family (.whoop4 / .whoop5), or nil for a
+    /// non-WHOOP wearable (e.g. Oura) or when no store is open yet.
+    func activeDeviceFamily() -> DeviceFamily? {
+        guard let store else { return nil }
+        let devices = (try? DeviceRegistryStore(dbQueue: store.registryWriter).all()) ?? []
+        let d = devices.first(where: { $0.id == deviceId })
+        return DeviceFamily.forRegistryDevice(model: d?.model, brand: d?.brand)
+    }
+
     /// The active device's registry display name (nickname, else "Brand Model") for a screen that names
     /// the source of what it plots — the Deep Timeline's source row. `nil` when the active id has no
     /// registry row (the pre-registry seeded strap), so the caller keeps its legacy "My WHOOP" copy.

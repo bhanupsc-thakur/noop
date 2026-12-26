@@ -2889,4 +2889,46 @@
     <string name="raw_diag_ecg_probe_running">A capture may still be running on this strap. The verdict goes to the strap log.</string>
     <string name="today_customize_live_session_availability">Appears today when Live Sessions is enabled in Settings or a session is active.</string>
     <string name="l10n_app_changelog_today_your_way_heart_rate_any_5e1308b3">Today your way, heart rate any app can read, and Italian</string>
+    <!-- NOOP 10x upgrade strings -->
+    <string name="brief_title">Daily briefing</string>
+    <string name="brief_offline_badge">On-device · No API key needed</string>
+    <string name="brief_effort_target">Effort target</string>
+    <string name="brief_sleep_plan">Sleep plan</string>
+    <string name="brief_data_completeness">Data completeness</string>
+    <string name="brief_bedtime">Bedtime</string>
+    <string name="brief_wind_down">Wind-down</string>
+    <string name="brief_target_sleep">Target sleep</string>
+    <string name="brief_time_in_bed">Time in bed</string>
+    <string name="brief_remaining">Remaining</string>
+    <string name="brief_wake">Wake</string>
+    <string name="brief_zone_calibrating">Calibrating</string>
+    <string name="brief_zone_restorative">Restorative</string>
+    <string name="brief_zone_maintain">Maintain</string>
+    <string name="brief_zone_optimal_build">Optimal build</string>
+    <string name="brief_zone_peak_push">Peak push</string>
+    <string name="brief_status_under">Below target</string>
+    <string name="brief_status_in_zone">In target zone</string>
+    <string name="brief_status_over">Above target</string>
+    <string name="brief_limiter_illness">Heads-up signal</string>
+    <string name="brief_limiter_low_charge">Low Charge</string>
+    <string name="brief_limiter_acwr">Load spike</string>
+    <string name="brief_limiter_monotony">Low variety</string>
+    <string name="brief_limiter_fatigue">High fatigue</string>
+    <string name="brief_limiter_sleep_debt">Sleep debt</string>
+    <string name="brief_ask_coach">Ask Coach about today\'s brief</string>
+    <string name="brief_finding_whoop5_cal">WHOOP 5.0/MG holds a short onboard buffer (%1$d/%2$d baseline nights). Wear overnight and sync daily, or import your WHOOP export.</string>
+    <string name="brief_finding_baseline_building">Building personal baseline (%1$d/%2$d nights). Scores sharpen over your first two weeks.</string>
+    <string name="brief_finding_hr_only_sleep">Last night recorded heart rate only — tighten strap fit for overnight HRV and resting HR.</string>
+    <string name="brief_finding_sparse_motion">Last night\'s sleep used sparse motion data, so stage confidence is reduced.</string>
+    <string name="brief_finding_rr_overcount">Overnight R-R beat counts exceeded the verification gate, so HRV was withheld.</string>
+    <string name="brief_finding_sparse_effort">Today\'s Effort is based on a thin HR window so far — keep wearing the strap to sharpen it.</string>
+    <string name="brief_finding_spo2_import">Blood oxygen on WHOOP 5.0/MG arrives via WHOOP data export rather than live Bluetooth.</string>
+    <string name="more_search_screens">Search screens</string>
+    <string name="more_no_matching_screens">No matching screens</string>
+    <string name="workout_zone_colored_curve">Zone-colored curve</string>
+    <string name="sleep_tonights_plan">Tonight\'s sleep plan</string>
+    <string name="workouts_daily_effort_target">Daily effort target</string>
+    <string name="trends_tl_tooltip_form">CTL %1$s · ATL %2$s · Form %3$s</string>
+    <string name="coach_clear_conversation_button">Clear conversation</string>
 </resources>
+

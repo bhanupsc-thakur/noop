@@ -2830,4 +2830,46 @@
     <string name="raw_diag_ecg_probe_running">此腕带上可能仍在采集。结论会写入 strap log。</string>
     <string name="today_customize_live_session_availability">在设置中启用Live Sessions 实时记录或有正在进行的训练时，今天会显示此部分。</string>
     <string name="l10n_app_changelog_today_your_way_heart_rate_any_5e1308b3">自定义「今天」页面、任何应用都能读取的心率，以及意大利语</string>
+    <!-- NOOP 10x upgrade strings -->
+    <string name="brief_title">每日简报</string>
+    <string name="brief_offline_badge">本地计算 · 无需 API 密钥</string>
+    <string name="brief_effort_target">运动负荷目标</string>
+    <string name="brief_sleep_plan">睡眠计划</string>
+    <string name="brief_data_completeness">数据完整度</string>
+    <string name="brief_bedtime">就寝时间</string>
+    <string name="brief_wind_down">睡前放松</string>
+    <string name="brief_target_sleep">目标睡眠</string>
+    <string name="brief_time_in_bed">卧床时长</string>
+    <string name="brief_remaining">剩余额度</string>
+    <string name="brief_wake">起床</string>
+    <string name="brief_zone_calibrating">校准中</string>
+    <string name="brief_zone_restorative">恢复性</string>
+    <string name="brief_zone_maintain">维持</string>
+    <string name="brief_zone_optimal_build">最佳提升</string>
+    <string name="brief_zone_peak_push">巅峰冲刺</string>
+    <string name="brief_status_under">低于目标</string>
+    <string name="brief_status_in_zone">处于目标区间</string>
+    <string name="brief_status_over">超出目标</string>
+    <string name="brief_limiter_illness">预警信号</string>
+    <string name="brief_limiter_low_charge">恢复偏低</string>
+    <string name="brief_limiter_acwr">负荷激增</string>
+    <string name="brief_limiter_monotony">训练单调</string>
+    <string name="brief_limiter_fatigue">疲劳累积</string>
+    <string name="brief_limiter_sleep_debt">睡眠债</string>
+    <string name="brief_ask_coach">向教练咨询今日简报</string>
+    <string name="brief_finding_whoop5_cal">WHOOP 5.0/MG 机身缓存较短（已积累 %1$d/%2$d 晚基线）。请整夜佩戴并每日同步，或导入 WHOOP 历史数据。</string>
+    <string name="brief_finding_baseline_building">正在建立个人基线（%1$d/%2$d 晚）。前两周内评分会逐步精准。</string>
+    <string name="brief_finding_hr_only_sleep">昨晚仅记录到心率数据 — 请系紧表带以采集夜间 HRV 和静息心率。</string>
+    <string name="brief_finding_sparse_motion">昨晚睡眠的运动采样较稀疏，睡眠分期置信度有所降低。</string>
+    <string name="brief_finding_rr_overcount">夜间 R-R 间期计数超出校验阈值，已诚实隐藏本次 HRV。</string>
+    <string name="brief_finding_sparse_effort">今日负荷目前基于较短心率窗口，继续佩戴可让数值更准确。</string>
+    <string name="brief_finding_spo2_import">WHOOP 5.0/MG 的血氧数据需通过 WHOOP 历史导出导入，而非实时蓝牙传输。</string>
+    <string name="more_search_screens">搜索功能页面</string>
+    <string name="more_no_matching_screens">没有匹配的页面</string>
+    <string name="workout_zone_colored_curve">按心率区间着色</string>
+    <string name="sleep_tonights_plan">今晚睡眠计划</string>
+    <string name="workouts_daily_effort_target">每日运动负荷目标</string>
+    <string name="trends_tl_tooltip_form">CTL %1$s · ATL %2$s · 状态 %3$s</string>
+    <string name="coach_clear_conversation_button">清除对话</string>
 </resources>
+

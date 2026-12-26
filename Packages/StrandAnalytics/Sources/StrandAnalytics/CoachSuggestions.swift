@@ -101,4 +101,73 @@ public enum CoachSuggestions {
         guard !values.isEmpty else { return nil }
         return values.reduce(0, +) / Double(values.count)
     }
+
+    /// Data-aware starter prompts grounded in the synthesized Daily Brief (Effort Target, Sleep
+    /// Debt/Plan, ACWR/training load, and WHOOP 5.0/MG calibration state). Falls back to `fallback`
+    /// when there is no daily data yet. Kotlin twin: `CoachSuggestions.smartSuggestions`.
+    public static func smartSuggestions(for brief: DailyBriefEngine.Brief) -> [String] {
+        guard brief.hasData else { return fallback }
+        var chips: [String] = []
+
+        let target = brief.effortTarget
+        if target.zone == .calibrating {
+            if brief.completeness.findings.contains(where: { $0.kind == .whoop5CalibrationBuffer }) {
+                chips.append("Why is my Charge still calibrating on WHOOP 5.0?")
+            } else {
+                chips.append("What should today's training look like while calibrating?")
+            }
+        } else if target.limitingFactors.contains(.illnessHeadsUp) {
+            chips.append("My signals show a heads-up — how should I adjust today?")
+        } else if target.status == .overTarget {
+            chips.append("I passed my \(formatWhole(target.targetLow))-\(formatWhole(target.targetHigh)) Effort target — how should I recover?")
+        } else if target.zone == .restorative {
+            chips.append("Effort is capped at \(formatWhole(target.targetHigh)) today — plan an active recovery day")
+        } else {
+            chips.append("Plan a session for my \(formatWhole(target.targetLow))-\(formatWhole(target.targetHigh)) Effort target")
+        }
+
+        if brief.sleepDebtMinutes >= 45.0 {
+            chips.append("How do I pay down my sleep debt tonight?")
+        }
+        if let acwr = brief.readiness.acwr, acwr >= EffortTargetEngine.acwrWatchThreshold {
+            chips.append("My training load is ramping fast — should I deload?")
+        }
+        if brief.completeness.tier == .needsAttention {
+            chips.append("Why was last night's sleep data incomplete?")
+        }
+
+        guard !chips.isEmpty else { return fallback }
+        return Array(chips.prefix(maxChips - 1)) + [stableGeneric]
+    }
+
+    /// Data-aware follow-up chips shown after an assistant reply, tailored to today's active levers.
+    /// Kotlin twin: `CoachSuggestions.followUpSuggestions`.
+    public static func followUpSuggestions(for brief: DailyBriefEngine.Brief) -> [String] {
+        guard brief.hasData else {
+            return [
+                "Tell me more about that",
+                "What should I do next?",
+                "How does today compare to this week?",
+                "Give me a specific action plan",
+            ]
+        }
+        var chips: [String] = []
+        chips.append("Give me a specific workout for today")
+        if brief.sleepPlan.debtRepaymentMinutes > 0 || brief.sleepPlan.strainSleepBumpMinutes > 0 {
+            chips.append("How do I hit tonight's sleep plan?")
+        } else {
+            chips.append("How can I improve tomorrow's Charge?")
+        }
+        if brief.trainingLoad.isAvailable {
+            chips.append("Plan my training load for the next 7 days")
+        } else {
+            chips.append("How does today compare to this week?")
+        }
+        chips.append("Give me a specific action plan")
+        return Array(chips.prefix(maxChips))
+    }
+
+    private static func formatWhole(_ value: Double) -> Int {
+        Int(value.rounded(.toNearestOrAwayFromZero))
+    }
 }

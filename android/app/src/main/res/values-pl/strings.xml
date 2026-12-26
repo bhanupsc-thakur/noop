@@ -2876,4 +2876,46 @@
     <string name="raw_diag_ecg_probe_running">Na tym pasku może nadal trwać zapis. Werdykt trafia do strap log.</string>
     <string name="today_customize_live_session_availability">Pojawia się dzisiaj, gdy sesje na żywo są włączone w Ustawieniach lub trwa sesja.</string>
     <string name="l10n_app_changelog_today_your_way_heart_rate_any_5e1308b3">Dziś po swojemu, tętno dostępne dla każdej aplikacji i język włoski</string>
+    <!-- NOOP 10x upgrade strings -->
+    <string name="brief_title">Podsumowanie dnia</string>
+    <string name="brief_offline_badge">Na urządzeniu · Bez klucza API</string>
+    <string name="brief_effort_target">Cel wysiłku</string>
+    <string name="brief_sleep_plan">Plan snu</string>
+    <string name="brief_data_completeness">Kompletność danych</string>
+    <string name="brief_bedtime">Pora snu</string>
+    <string name="brief_wind_down">Wyciszenie</string>
+    <string name="brief_target_sleep">Docelowy sen</string>
+    <string name="brief_time_in_bed">Czas w łóżku</string>
+    <string name="brief_remaining">Pozostało</string>
+    <string name="brief_wake">Pobudka</string>
+    <string name="brief_zone_calibrating">Kalibracja</string>
+    <string name="brief_zone_restorative">Regeneracja</string>
+    <string name="brief_zone_maintain">Utrzymanie</string>
+    <string name="brief_zone_optimal_build">Optymalny rozwój</string>
+    <string name="brief_zone_peak_push">Szczytowy wysiłek</string>
+    <string name="brief_status_under">Poniżej celu</string>
+    <string name="brief_status_in_zone">W strefie celu</string>
+    <string name="brief_status_over">Powyżej celu</string>
+    <string name="brief_limiter_illness">Sygnał ostrzegawczy</string>
+    <string name="brief_limiter_low_charge">Niska regeneracja</string>
+    <string name="brief_limiter_acwr">Skok obciążenia</string>
+    <string name="brief_limiter_monotony">Mała różnorodność</string>
+    <string name="brief_limiter_fatigue">Wysokie zmęczenie</string>
+    <string name="brief_limiter_sleep_debt">Dług snu</string>
+    <string name="brief_ask_coach">Zapytaj trenera o dzisiejsze podsumowanie</string>
+    <string name="brief_finding_whoop5_cal">WHOOP 5.0/MG ma krótki bufor pamięci (%1$d/%2$d nocy bazowych). Noś w nocy i synchronizuj codziennie lub zaimportuj eksport WHOOP.</string>
+    <string name="brief_finding_baseline_building">Budowanie osobistej bazy (%1$d/%2$d nocy). Wyniki precyzują się w pierwszych dwóch tygodniach.</string>
+    <string name="brief_finding_hr_only_sleep">Wczoraj zapisano tylko tętno — dopasuj opaskę, aby mierzyć nocne HRV i tętno spoczynkowe.</string>
+    <string name="brief_finding_sparse_motion">Wczorajszy sen zawierał mało danych o ruchu, więc pewność faz snu jest obniżona.</string>
+    <string name="brief_finding_rr_overcount">Nocne interwały R-R przekroczyły próg weryfikacji, więc HRV nie zostało podane.</string>
+    <string name="brief_finding_sparse_effort">Dzisiejszy wysiłek opiera się na krótkim zapisie tętna — noś opaskę dalej, aby go doprecyzować.</string>
+    <string name="brief_finding_spo2_import">Tlen we krwi w WHOOP 5.0/MG pochodzi z eksportu danych WHOOP, a nie z połączenia Bluetooth na żywo.</string>
+    <string name="more_search_screens">Szukaj ekranów</string>
+    <string name="more_no_matching_screens">Brak pasujących ekranów</string>
+    <string name="workout_zone_colored_curve">Wykres w kolorach stref</string>
+    <string name="sleep_tonights_plan">Plan snu na dziś wieczór</string>
+    <string name="workouts_daily_effort_target">Dzienny cel wysiłku</string>
+    <string name="trends_tl_tooltip_form">CTL %1$s · ATL %2$s · Forma %3$s</string>
+    <string name="coach_clear_conversation_button">Wyczyść rozmowę</string>
 </resources>
+

@@ -1,7 +1,9 @@
 package com.noop.ai
 
 import android.content.Context
+import com.noop.alarm.WindDownStore
 import com.noop.analytics.CoachSuggestions
+import com.noop.analytics.DailyBriefEngine
 import com.noop.analytics.EffectRanker
 import com.noop.analytics.LabMarkerCategory
 import com.noop.analytics.MarkerCatalog
@@ -14,8 +16,10 @@ import com.noop.data.LabMarkerRow
 import com.noop.data.WhoopRepository
 import com.noop.ingest.ActivityFileImporter
 import com.noop.ingest.LiftingImporter
+import com.noop.protocol.DeviceFamily
 import com.noop.ui.NoopPrefs
 import com.noop.data.WorkoutRow
+import com.noop.ui.ProfileStore
 import com.noop.ui.UnitFormatter
 import com.noop.ui.UnitSystem
 import com.noop.ui.UnitPrefs
@@ -128,8 +132,11 @@ class AiCoach(
             // like the blocks around it; a read that throws leaves the day table standing rather than
             // failing the send. Matches where Swift appends it in `buildFullContext`.
             val workouts = runCatching { recentWorkoutsBlock(ctx) }.getOrNull()
+            val brief = runCatching { buildDailyBrief(days, ctx) }.getOrNull()
+            val synthesized = brief?.let { DailyBriefEngine.promptContext(it) }
             val full = buildString {
                 append(buildContext(days))
+                if (!synthesized.isNullOrBlank()) append("\n\n").append(synthesized)
                 if (!workouts.isNullOrBlank()) append("\n\n").append(workouts)
                 if (!stress.isNullOrBlank()) append("\n\n").append(stress)
                 if (!signals.isNullOrBlank()) append("\n\n").append(signals)
@@ -147,6 +154,14 @@ class AiCoach(
         // small local context window (e.g. Ollama's 2048-token default). The first user turn carries
         // the data context, so it is always kept; the middle is dropped, the recent tail retained.
         // K13: summarize the dropped middle so the model retains context continuity (best-effort).
+        summarizeDroppedMiddleIfNeeded(
+            full = groundedFull,
+            provider = provider,
+            model = model,
+            key = key,
+            customBaseUrl = customBaseUrl,
+            customAuthHeader = customAuthHeader,
+        )
         val grounded = trimmedHistory(groundedFull, MAX_HISTORY_TURNS)
         val groundedWithSummary = injectDroppedSummary(grounded, groundedFull)
 
@@ -210,8 +225,11 @@ class AiCoach(
             // like the blocks around it; a read that throws leaves the day table standing rather than
             // failing the send. Matches where Swift appends it in `buildFullContext`.
             val workouts = runCatching { recentWorkoutsBlock(ctx) }.getOrNull()
+            val brief = runCatching { buildDailyBrief(days, ctx) }.getOrNull()
+            val synthesized = brief?.let { DailyBriefEngine.promptContext(it) }
             val full = buildString {
                 append(buildContext(days))
+                if (!synthesized.isNullOrBlank()) append("\n\n").append(synthesized)
                 if (!workouts.isNullOrBlank()) append("\n\n").append(workouts)
                 if (!stress.isNullOrBlank()) append("\n\n").append(stress)
                 if (!signals.isNullOrBlank()) append("\n\n").append(signals)
@@ -222,6 +240,14 @@ class AiCoach(
         }
 
         val systemPrompt = resolveSystemPrompt(ctx)
+        summarizeDroppedMiddleIfNeeded(
+            full = groundedFull,
+            provider = provider,
+            model = model,
+            key = key,
+            customBaseUrl = customBaseUrl,
+            customAuthHeader = customAuthHeader,
+        )
         val grounded = trimmedHistory(groundedFull, MAX_HISTORY_TURNS)
         val groundedWithSummary = injectDroppedSummary(grounded, groundedFull)
 
@@ -350,16 +376,47 @@ class AiCoach(
     // ---------------------------------------------------------------------------------------
 
     /**
-     * Contextual suggestion chips for the composer, derived from today's bands via
-     * [CoachSuggestions]. Reads only on-device `daysMerged` (the same merged read the context
-     * builder uses, so a live strap's scores under "my-whoop-noop" are not missed); pure,
-     * byte-identical to the Swift twin `AICoachEngine.suggestions`. Returns the stable generic
-     * fallback when there is no usable data. Best-effort: a repo failure yields the fallback,
-     * never throws.
+     * Synthesize today's zero-network offline daily briefing from stored metrics + preferences.
      */
-    suspend fun suggestions(): List<String> = withContext(Dispatchers.IO) {
+    suspend fun dailyBrief(ctx: Context? = null): DailyBriefEngine.Brief = withContext(Dispatchers.IO) {
         val days = runCatching { repo.daysMerged(activeStrapId()) }.getOrDefault(emptyList())
-        CoachSuggestions.suggestions(days.lastOrNull(), days)
+        buildDailyBrief(days, ctx)
+    }
+
+    internal suspend fun buildDailyBrief(
+        days: List<DailyMetric>,
+        ctx: Context? = null,
+    ): DailyBriefEngine.Brief {
+        val id = activeStrapId()
+        val deviceRow = runCatching { repo.pairedDevices().firstOrNull { it.id == id } }.getOrNull()
+        val family = DeviceFamily.forRegistryDevice(deviceRow?.model, deviceRow?.brand)
+        val profileAge = ctx?.let { runCatching { ProfileStore.from(it.applicationContext).age }.getOrNull() }
+        val wakeMinutes = ctx?.let {
+            runCatching { com.noop.alarm.SmartAlarmStore.from(it.applicationContext).targetMinutes }.getOrNull()
+        } ?: com.noop.analytics.SleepPlannerEngine.defaultWakeMinuteOfDay
+        val windDownLead = ctx?.let {
+            runCatching { WindDownStore.from(it.applicationContext).leadMinutes }.getOrNull()
+        } ?: com.noop.analytics.SleepPlannerEngine.defaultWindDownLeadMinutes
+        val hasImported = days.size >= 7 && days.any { it.spo2Pct != null }
+        return DailyBriefEngine.build(
+            DailyBriefEngine.Inputs(
+                days = days,
+                deviceFamily = family,
+                profileAge = profileAge,
+                targetWakeMinuteOfDay = wakeMinutes,
+                windDownLeadMinutes = windDownLead,
+                hasImportedHistory = hasImported,
+            ),
+        )
+    }
+
+    /**
+     * Contextual suggestion chips for the composer, derived from today's synthesized Daily Brief
+     * via [CoachSuggestions.smartSuggestions]. Best-effort: returns fallback on failure.
+     */
+    suspend fun suggestions(ctx: Context? = null): List<String> = withContext(Dispatchers.IO) {
+        val brief = runCatching { dailyBrief(ctx) }.getOrNull()
+        if (brief != null) CoachSuggestions.smartSuggestions(brief) else CoachSuggestions.fallback
     }
 
     // K7: Follow-up suggestion chips shown after each assistant reply. These are generic
@@ -371,6 +428,59 @@ class AiCoach(
         "How does today compare to this week?",
         "Give me a specific action plan",
     )
+
+    // K13: When the conversation overflows the sliding window, summarize the dropped middle turns
+    // into a compact note so the model retains continuity. Best-effort; mirrors Swift
+    // `AICoachEngine.summarizeDroppedMiddleIfNeeded`.
+    private fun summarizeDroppedMiddleIfNeeded(
+        full: List<ChatMsg>,
+        provider: AiProvider,
+        model: String,
+        key: String?,
+        customBaseUrl: String,
+        customAuthHeader: CustomAiAuthHeader,
+    ) {
+        if (full.size <= MAX_HISTORY_TURNS + 1) return
+        val firstUserIdx = full.indexOfFirst { it.role == "user" }
+        val recentStart = full.size - MAX_HISTORY_TURNS
+        if (firstUserIdx < 0 || firstUserIdx >= recentStart) return
+
+        val dropped = full.subList(firstUserIdx + 1, recentStart)
+        if (dropped.isEmpty()) return
+        val signature = dropped.map { "${it.role}:${it.text}" }
+        if (droppedSummaryKey == signature) return
+        droppedSummaryKey = signature
+
+        val transcript = dropped.joinToString("\n") { m ->
+            "${if (m.role == "user") "User" else "Coach"}: ${m.text}"
+        }
+        val prompt = "You are a concise summarizer. Summarize the following conversation in 2-3 " +
+            "sentences, preserving the key advice and any specific numbers or recommendations.\n\n$transcript"
+        val wire = listOf(ChatMsg(role = "user", text = prompt))
+        val summary = runCatching {
+            when (provider) {
+                AiProvider.OPENAI ->
+                    callOpenAiCompatible(provider, provider.endpoint, model, key, wire, "")
+                AiProvider.ANTHROPIC ->
+                    callAnthropic(provider, model, key!!, wire, "")
+                AiProvider.GEMINI ->
+                    callGemini(provider, model, key!!, wire, "")
+                AiProvider.CUSTOM ->
+                    callOpenAiCompatible(
+                        provider,
+                        customChatUrl(customBaseUrl),
+                        model,
+                        key,
+                        wire,
+                        "",
+                        customAuthHeader,
+                    )
+            }
+        }.getOrNull()?.trim()
+        if (!summary.isNullOrEmpty()) {
+            droppedSummary = "Summary of earlier conversation: $summary"
+        }
+    }
 
     // K13: Inject the cached summary of the dropped middle into the first user turn of the
     // windowed history, so the model sees continuity instead of a gap. Best-effort: when no
@@ -594,6 +704,7 @@ class AiCoach(
             val recoveryByDay = days.mapNotNull { d -> d.recovery?.let { d.day to it } }.toMap()
             val ranked = runCatching { EffectRanker.rank(behaviours, controls, recoveryByDay, "Charge") }
                 .getOrDefault(emptyList())
+                .filter { it.effect.significant }
                 .take(3)
             if (ranked.isNotEmpty()) {
                 sb.append("ON-DEVICE PATTERNS (associations in the user's own logged days — not causes, ")
@@ -1522,8 +1633,8 @@ class AiCoach(
                 "provided, coach generally and invite them to enable data access. You are NOT a " +
                 "doctor - never diagnose; suggest a professional for genuine health concerns. " +
                 "Format replies in simple Markdown, chat-sized: short paragraphs, **bold** for key " +
-                "numbers, bullet or numbered lists for plans, and ### headings only when structure " +
-                "genuinely helps. No tables or code blocks."
+                "numbers, bullet or numbered lists for plans, ### headings only when structure " +
+                "genuinely helps, and a small table only for a week-ahead plan. No code blocks."
 
         /** Used in place of the metrics context when the user has not granted data access. */
         const val NO_CONSENT_NOTE =
