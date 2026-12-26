@@ -89,14 +89,15 @@ jobs:
             # from docs/releases/<TAG>.md's whatsnew: front-matter, so the in-app card ships in sync with
             # this version. Warn (don't fail) if the notes file / its front-matter is missing.
             if [ -f "docs/releases/${TAG}.md" ]; then
-              python3 -m pip install --quiet pyyaml==6.0.2 >/dev/null 2>&1 || true
+              python3 -m pip install --quiet --break-system-packages pyyaml==6.0.2 >/dev/null 2>&1 \
+                || python3 -m pip install --quiet --user pyyaml==6.0.2 >/dev/null 2>&1 || true
               python3 Tools/appchangelog-gen.py "docs/releases/${TAG}.md" \
                 || echo "::warning::appchangelog-gen failed for ${TAG} — in-app 'What's New' not updated."
             else
               echo "::warning::No docs/releases/${TAG}.md — GitHub notes + in-app 'What's New' will use placeholders."
             fi
-            git config user.name 'ryanbr'
-            git config user.email 'mp3geek@gmail.com'
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             git commit -am "Release ${NEW}: bump version (${BUMP}) + build numbers + What's New"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
@@ -134,14 +135,8 @@ jobs:
               AUTO=$(gh api --method POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
                 -f tag_name="$TAG" -f previous_tag_name="$PREV" -f target_commitish="$(git rev-parse HEAD)" \
                 --jq '.body' 2>/dev/null || true)
-              # Drop only the MAINTAINER's own "by @author" credit (#736). This used to strip every handle
-              # and delete the "New Contributors" block outright, on the premise that this is a solo fork —
-              # a premise that no longer holds: 16 people have landed PRs here, 7 of them in v9.1.0 alone,
-              # and that release's auto notes carried 66 third-party credits, every one of them removed.
-              # Self-credit on nearly every line is still noise and a self-mention notifies nobody, so the
-              # maintainer's handles keep being stripped; everyone else's is the whole point of the section.
               AUTO=$(printf '%s' "$AUTO" \
-                | sed -E 's/ by @([Rr]yanbr|[Ff]anboynz)([^A-Za-z0-9_-]|$)/\2/g')
+                | sed -E 's/ by @([Bb]hanupsc-thakur|[Rr]yanbr|[Ff]anboynz)([^A-Za-z0-9_-]|$)/\2/g')
               [ -n "$AUTO" ] && printf '\n---\n\n%s\n' "$AUTO" >> "$BODY"
             else
               echo "First release (no prior release tag) — skipping the auto PR breakdown."
@@ -371,8 +366,8 @@ jobs:
           if git diff --quiet altstore-source.json; then
             echo "altstore-source.json already current for ${VER}."; exit 0
           fi
-          git config user.name 'ryanbr'
-          git config user.email 'mp3geek@gmail.com'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add altstore-source.json
           git commit -m "Release ${VER}: add to AltStore source"
           git push origin HEAD:main || {
