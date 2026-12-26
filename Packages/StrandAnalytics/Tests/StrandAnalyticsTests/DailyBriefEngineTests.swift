@@ -39,13 +39,14 @@ final class DailyBriefEngineTests: XCTestCase {
     }
 
     private func contiguousHistory(days: Int) -> [DailyMetric] {
-        (0..<days).map { i in
+        let pattern: [Double] = [15.0, 72.0, 18.0, 68.0, 20.0, 75.0, 16.0]
+        return (0..<days).map { i in
             let dayStr = String(format: "2026-03-%02d", i + 1)
             return metric(
                 day: dayStr,
                 recovery: i == days - 1 ? 82 : 70,
-                strain: i == days - 1 ? 35 : 52,
-                sleepMin: i == days - 1 ? 420 : 460,
+                strain: i == days - 1 ? 35 : pattern[i % pattern.count],
+                sleepMin: i == days - 1 ? 460 : 470,
                 hrv: i == days - 1 ? 74 : 62,
                 rhr: i == days - 1 ? 52 : 55
             )

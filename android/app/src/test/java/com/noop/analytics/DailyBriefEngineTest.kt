@@ -47,16 +47,19 @@ class DailyBriefEngineTest {
         sleepHrOnly = sleepHrOnly,
     )
 
-    private fun contiguousHistory(days: Int): List<DailyMetric> = (0 until days).map { i ->
-        val dayStr = String.format(Locale.US, "2026-03-%02d", i + 1)
-        metric(
-            day = dayStr,
-            recovery = if (i == days - 1) 82.0 else 70.0,
-            strain = if (i == days - 1) 35.0 else 52.0,
-            sleepMin = if (i == days - 1) 420.0 else 460.0,
-            hrv = if (i == days - 1) 74.0 else 62.0,
-            rhr = if (i == days - 1) 52 else 55,
-        )
+    private fun contiguousHistory(days: Int): List<DailyMetric> {
+        val pattern = listOf(15.0, 72.0, 18.0, 68.0, 20.0, 75.0, 16.0)
+        return (0 until days).map { i ->
+            val dayStr = String.format(Locale.US, "2026-03-%02d", i + 1)
+            metric(
+                day = dayStr,
+                recovery = if (i == days - 1) 82.0 else 70.0,
+                strain = if (i == days - 1) 35.0 else pattern[i % pattern.size],
+                sleepMin = if (i == days - 1) 460.0 else 470.0,
+                hrv = if (i == days - 1) 74.0 else 62.0,
+                rhr = if (i == days - 1) 52 else 55,
+            )
+        }
     }
 
     @Test
