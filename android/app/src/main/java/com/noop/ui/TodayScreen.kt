@@ -330,6 +330,8 @@ fun TodayScreen(
     // The #627 journal-reminder card links straight to the journal (Insights). Defaulted to a no-op so
     // the call site stays compiling; AppRoot binds it to nav.navigateTopLevel(Insights), same as Sleep.
     onOpenJournal: () -> Unit = {},
+    // Opens the dedicated Nutrition & Food Log screen from the Today Energy Budget card.
+    onOpenNutrition: () -> Unit = {},
 ) {
     val today by viewModel.today.collectAsStateWithLifecycle()
     val alert by viewModel.healthAlert.collectAsStateWithLifecycle()
@@ -1754,6 +1756,14 @@ fun TodayScreen(
                                     )
                                 }
                             }
+                            NutritionTodaySection(
+                                viewModel = viewModel,
+                                selectedDayKey = selectedDayKey,
+                                preloadedBurnedByDay = displayMetric?.activeKcalEst?.takeIf { it > 0.0 }
+                                    ?.let { mapOf(selectedDayKey to it.toInt()) } ?: emptyMap(),
+                                onOpenNutrition = onOpenNutrition,
+                                respectShowOnTodayToggle = true,
+                            )
                         }
                         // LIVE SESSIONS (beta): the compact "Start session · BETA" entry. Today only
                         // (offset 0 — a session is a now-thing), gated on the Settings beta flag; a RUNNING

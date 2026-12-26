@@ -2930,5 +2930,60 @@
     <string name="workouts_daily_effort_target">Daily effort target</string>
     <string name="trends_tl_tooltip_form">CTL %1$s · ATL %2$s · Form %3$s</string>
     <string name="coach_clear_conversation_button">Clear conversation</string>
+    <!-- Nutrition, energy budget & fat burn strings -->
+    <string name="nav_nutrition">Nutrition</string>
+    <string name="nutrition_staple_yogurt">Greek yogurt &amp; berries</string>
+    <string name="nutrition_staple_eggs">Eggs &amp; toast</string>
+    <string name="nutrition_staple_chicken">Chicken &amp; rice bowl</string>
+    <string name="nutrition_staple_shake">Protein shake</string>
+    <string name="nutrition_staple_salmon">Salmon &amp; rice</string>
+    <string name="nutrition_staple_cottage">Cottage cheese bowl</string>
+    <string name="nutrition_staple_steak">Steak &amp; greens</string>
+    <string name="nutrition_staple_oats">Protein oatmeal</string>
+    <string name="nutrition_quick_meal">Quick meal</string>
+    <string name="nutrition_eaten">eaten</string>
+    <string name="nutrition_energy_overline">Energy</string>
+    <string name="nutrition_food_log">Food log</string>
+    <string name="nutrition_edit_targets">Edit nutrition targets</string>
+    <string name="nutrition_kcal_over">kcal over</string>
+    <string name="nutrition_kcal_left">kcal left</string>
+    <string name="nutrition_workout_burn">workout burn</string>
+    <string name="nutrition_allowed">allowed</string>
+    <string name="nutrition_protein">Protein</string>
+    <string name="nutrition_add_food">Add food</string>
+    <string name="nutrition_fat_overline">FAT</string>
+    <string name="nutrition_burned">burned</string>
+    <string name="nutrition_surplus">surplus</string>
+    <string name="nutrition_deficit">deficit</string>
+    <string name="nutrition_log_to_estimate_fat">Log food to estimate fat burn</string>
+    <string name="nutrition_fat_surplus_today">fat surplus today</string>
+    <string name="nutrition_fat_burned_today">fat burned today</string>
+    <string name="nutrition_seven_days">7 days</string>
+    <string name="nutrition_no_food_logged">No food logged</string>
+    <string name="nutrition_screen_subtitle">Energy budget, protein, and local food log</string>
+    <string name="nutrition_targets_button">Targets</string>
+    <string name="nutrition_empty_title">No meals logged for this day yet</string>
+    <string name="nutrition_empty_body">Tap + Add food above to log calories and protein locally on your device.</string>
+    <string name="nutrition_delete_meal">Delete meal</string>
+    <string name="nutrition_disclaimer">Energy deficit and fat-equivalent figures use the 1 kg = 7,700 kcal estimate for general wellness tracking, not medical or dietary advice.</string>
+    <string name="nutrition_edit_meal">Edit meal</string>
+    <string name="nutrition_meal_name_hint">Meal name (e.g. Chicken bowl)</string>
+    <string name="nutrition_calories_label">Calories (kcal)</string>
+    <string name="nutrition_protein_label">Protein (g)</string>
+    <string name="nutrition_recent_foods">Recent foods</string>
+    <string name="nutrition_quick_staples">Quick staples</string>
+    <string name="nutrition_cancel">Cancel</string>
+    <string name="nutrition_save_food">Save food</string>
+    <string name="nutrition_update_meal">Update meal</string>
+    <string name="nutrition_targets_title">Nutrition targets</string>
+    <string name="nutrition_daily_calorie_target">Daily calorie target</string>
+    <string name="nutrition_daily_protein_target">Daily protein target</string>
+    <string name="nutrition_workout_burn_goal">Workout burn goal</string>
+    <string name="nutrition_apply_buffer">Apply +10% eaten buffer</string>
+    <string name="nutrition_workout_eat_back">Workout eat-back</string>
+    <string name="nutrition_show_on_today">Show on Today</string>
+    <string name="nutrition_buffer_helper">The optional +10% eaten buffer helps account for everyday portion under-estimation.</string>
+    <string name="nutrition_save">Save</string>
 </resources>
+
 

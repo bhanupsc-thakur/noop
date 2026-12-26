@@ -2901,5 +2901,60 @@
     <string name="workouts_daily_effort_target">Objetivo diario de esfuerzo</string>
     <string name="trends_tl_tooltip_form">CTL %1$s · ATL %2$s · Forma %3$s</string>
     <string name="coach_clear_conversation_button">Borrar conversación</string>
+    <!-- Nutrition, energy budget & fat burn strings -->
+    <string name="nav_nutrition">Nutrición</string>
+    <string name="nutrition_staple_yogurt">Yogur griego y frutos rojos</string>
+    <string name="nutrition_staple_eggs">Huevos y tostada</string>
+    <string name="nutrition_staple_chicken">Bol de pollo y arroz</string>
+    <string name="nutrition_staple_shake">Batido de proteínas</string>
+    <string name="nutrition_staple_salmon">Salmón y arroz</string>
+    <string name="nutrition_staple_cottage">Bol de requesón</string>
+    <string name="nutrition_staple_steak">Filete y verduras</string>
+    <string name="nutrition_staple_oats">Avena proteica</string>
+    <string name="nutrition_quick_meal">Comida rápida</string>
+    <string name="nutrition_eaten">consumidas</string>
+    <string name="nutrition_energy_overline">Energía</string>
+    <string name="nutrition_food_log">Registro de comidas</string>
+    <string name="nutrition_edit_targets">Editar objetivos nutricionales</string>
+    <string name="nutrition_kcal_over">kcal de más</string>
+    <string name="nutrition_kcal_left">kcal restantes</string>
+    <string name="nutrition_workout_burn">gasto de entreno</string>
+    <string name="nutrition_allowed">permitidas</string>
+    <string name="nutrition_protein">Proteína</string>
+    <string name="nutrition_add_food">Añadir comida</string>
+    <string name="nutrition_fat_overline">GRASA</string>
+    <string name="nutrition_burned">quemadas</string>
+    <string name="nutrition_surplus">superávit</string>
+    <string name="nutrition_deficit">déficit</string>
+    <string name="nutrition_log_to_estimate_fat">Registra comidas para estimar la quema de grasa</string>
+    <string name="nutrition_fat_surplus_today">exceso de grasa hoy</string>
+    <string name="nutrition_fat_burned_today">grasa quemada hoy</string>
+    <string name="nutrition_seven_days">7 días</string>
+    <string name="nutrition_no_food_logged">Sin comidas registradas</string>
+    <string name="nutrition_screen_subtitle">Presupuesto calórico, proteína y registro local</string>
+    <string name="nutrition_targets_button">Objetivos</string>
+    <string name="nutrition_empty_title">Aún no hay comidas registradas para este día</string>
+    <string name="nutrition_empty_body">Toca + Añadir comida arriba para registrar calorías y proteína en tu dispositivo.</string>
+    <string name="nutrition_delete_meal">Eliminar comida</string>
+    <string name="nutrition_disclaimer">El déficit energético y el equivalente en grasa usan la estimación 1 kg = 7.700 kcal para bienestar general, no consejo médico ni dietético.</string>
+    <string name="nutrition_edit_meal">Editar comida</string>
+    <string name="nutrition_meal_name_hint">Nombre de la comida (ej. Bol de pollo)</string>
+    <string name="nutrition_calories_label">Calorías (kcal)</string>
+    <string name="nutrition_protein_label">Proteína (g)</string>
+    <string name="nutrition_recent_foods">Comidas recientes</string>
+    <string name="nutrition_quick_staples">Básicos rápidos</string>
+    <string name="nutrition_cancel">Cancelar</string>
+    <string name="nutrition_save_food">Guardar comida</string>
+    <string name="nutrition_update_meal">Actualizar comida</string>
+    <string name="nutrition_targets_title">Objetivos nutricionales</string>
+    <string name="nutrition_daily_calorie_target">Objetivo calórico diario</string>
+    <string name="nutrition_daily_protein_target">Objetivo diario de proteína</string>
+    <string name="nutrition_workout_burn_goal">Meta de gasto en entreno</string>
+    <string name="nutrition_apply_buffer">Aplicar margen de +10 % a comidas</string>
+    <string name="nutrition_workout_eat_back">Compensar calorías de entreno</string>
+    <string name="nutrition_show_on_today">Mostrar en Hoy</string>
+    <string name="nutrition_buffer_helper">El margen opcional del +10 % ayuda a compensar la subestimación habitual de porciones.</string>
+    <string name="nutrition_save">Guardar</string>
 </resources>
+
 

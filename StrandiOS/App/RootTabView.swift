@@ -484,6 +484,7 @@ struct RootTabView: View {
             MoreSectionGroup(key: "Body", entries: [
                 MoreEntry(title: String(localized: "Live"), icon: "waveform.path.ecg", route: .live),
                 MoreEntry(title: String(localized: "Workouts"), icon: "figure.run", route: .workouts),
+                MoreEntry(title: String(localized: "Nutrition"), icon: "fork.knife", route: .nutrition),
                 MoreEntry(title: String(localized: "Lift Log"), icon: "dumbbell.fill", route: .liftLog),
                 MoreEntry(title: String(localized: "Health"), icon: "heart.text.square.fill", route: .health),
                 MoreEntry(title: String(localized: "Lab Book"), icon: "books.vertical.fill", route: .labBook),
@@ -640,7 +641,7 @@ struct RootTabView: View {
 /// registration in `moreTab`.
 private enum MoreDestination: Hashable {
     case insightsHub, intelligence, coach, insights, explore, compare
-    case live, workouts, liftLog, health, labBook, stress, breathe, intervals, rhythm
+    case live, workouts, nutrition, liftLog, health, labBook, stress, breathe, intervals, rhythm
     case fusedRecord, appleHealth, miBand, dataSources, backupSync, shortcutsExport, noopLimitations
     case alarms, automations, testCentre, siriShortcuts, powerSaving, settings
 
@@ -654,6 +655,7 @@ private enum MoreDestination: Hashable {
         case .compare:         CompareView()
         case .live:            LiveView()
         case .workouts:        WorkoutsView()
+        case .nutrition:       NutritionView()
         case .liftLog:         LiftLogView()
         case .health:          HealthView()
         case .labBook:         LabBookView()

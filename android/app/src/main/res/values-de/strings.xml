@@ -2914,5 +2914,60 @@
     <string name="workouts_daily_effort_target">Tägliches Belastungsziel</string>
     <string name="trends_tl_tooltip_form">CTL %1$s · ATL %2$s · Tagesform %3$s</string>
     <string name="coach_clear_conversation_button">Gespräch löschen</string>
+    <!-- Nutrition, energy budget & fat burn strings -->
+    <string name="nav_nutrition">Ernährung</string>
+    <string name="nutrition_staple_yogurt">Griechischer Joghurt &amp; Beeren</string>
+    <string name="nutrition_staple_eggs">Eier &amp; Toast</string>
+    <string name="nutrition_staple_chicken">Hähnchen-Reis-Bowl</string>
+    <string name="nutrition_staple_shake">Eiweißshake</string>
+    <string name="nutrition_staple_salmon">Lachs &amp; Reis</string>
+    <string name="nutrition_staple_cottage">Hüttenkäse-Schale</string>
+    <string name="nutrition_staple_steak">Steak &amp; Gemüse</string>
+    <string name="nutrition_staple_oats">Eiweiß-Haferbrei</string>
+    <string name="nutrition_quick_meal">Schnelle Mahlzeit</string>
+    <string name="nutrition_eaten">gegessen</string>
+    <string name="nutrition_energy_overline">Energie</string>
+    <string name="nutrition_food_log">Ernährungslog</string>
+    <string name="nutrition_edit_targets">Ernährungsziele bearbeiten</string>
+    <string name="nutrition_kcal_over">kcal drüber</string>
+    <string name="nutrition_kcal_left">kcal übrig</string>
+    <string name="nutrition_workout_burn">Trainingsverbrauch</string>
+    <string name="nutrition_allowed">erlaubt</string>
+    <string name="nutrition_protein">Eiweiß</string>
+    <string name="nutrition_add_food">Essen hinzufügen</string>
+    <string name="nutrition_fat_overline">FETT</string>
+    <string name="nutrition_burned">verbrannt</string>
+    <string name="nutrition_surplus">Überschuss</string>
+    <string name="nutrition_deficit">Defizit</string>
+    <string name="nutrition_log_to_estimate_fat">Essen erfassen für Fettverbrennung</string>
+    <string name="nutrition_fat_surplus_today">Fettüberschuss heute</string>
+    <string name="nutrition_fat_burned_today">Fett heute verbrannt</string>
+    <string name="nutrition_seven_days">7 Tage</string>
+    <string name="nutrition_no_food_logged">Kein Essen erfasst</string>
+    <string name="nutrition_screen_subtitle">Energiebudget, Eiweiß und lokales Ernährungslog</string>
+    <string name="nutrition_targets_button">Ziele</string>
+    <string name="nutrition_empty_title">Für diesen Tag noch keine Mahlzeiten erfasst</string>
+    <string name="nutrition_empty_body">Tippe oben auf + Essen hinzufügen, um Kalorien und Eiweiß lokal zu erfassen.</string>
+    <string name="nutrition_delete_meal">Mahlzeit löschen</string>
+    <string name="nutrition_disclaimer">Energiedefizit und Fettäquivalente nutzen die Schätzung 1 kg = 7.700 kcal zur allgemeinen Wellness-Orientierung, keine medizinische Beratung.</string>
+    <string name="nutrition_edit_meal">Mahlzeit bearbeiten</string>
+    <string name="nutrition_meal_name_hint">Name der Mahlzeit (z. B. Hähnchen-Bowl)</string>
+    <string name="nutrition_calories_label">Kalorien (kcal)</string>
+    <string name="nutrition_protein_label">Eiweiß (g)</string>
+    <string name="nutrition_recent_foods">Zuletzt erfasst</string>
+    <string name="nutrition_quick_staples">Schnellauswahl</string>
+    <string name="nutrition_cancel">Abbrechen</string>
+    <string name="nutrition_save_food">Essen speichern</string>
+    <string name="nutrition_update_meal">Mahlzeit aktualisieren</string>
+    <string name="nutrition_targets_title">Ernährungsziele</string>
+    <string name="nutrition_daily_calorie_target">Tägliches Kalorienziel</string>
+    <string name="nutrition_daily_protein_target">Tägliches Eiweißziel</string>
+    <string name="nutrition_workout_burn_goal">Ziel für Trainingsverbrauch</string>
+    <string name="nutrition_apply_buffer">+10 %-Puffer für Mahlzeiten anwenden</string>
+    <string name="nutrition_workout_eat_back">Trainingskalorien anrechnen</string>
+    <string name="nutrition_show_on_today">Auf Heute anzeigen</string>
+    <string name="nutrition_buffer_helper">Der optionale +10 %-Puffer hilft, alltägliche Unterschätzungen von Portionsgrößen auszugleichen.</string>
+    <string name="nutrition_save">Speichern</string>
 </resources>
+
 

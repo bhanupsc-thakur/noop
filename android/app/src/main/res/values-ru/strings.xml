@@ -2796,5 +2796,60 @@
     <string name="workouts_daily_effort_target">Дневная цель нагрузки</string>
     <string name="trends_tl_tooltip_form">CTL %1$s · ATL %2$s · Форма %3$s</string>
     <string name="coach_clear_conversation_button">Очистить чат</string>
+    <!-- Nutrition, energy budget & fat burn strings -->
+    <string name="nav_nutrition">Питание</string>
+    <string name="nutrition_staple_yogurt">Греческий йогурт с ягодами</string>
+    <string name="nutrition_staple_eggs">Яйца и тост</string>
+    <string name="nutrition_staple_chicken">Курица с рисом</string>
+    <string name="nutrition_staple_shake">Протеиновый коктейль</string>
+    <string name="nutrition_staple_salmon">Лосось с рисом</string>
+    <string name="nutrition_staple_cottage">Творог в миске</string>
+    <string name="nutrition_staple_steak">Стейк и зелень</string>
+    <string name="nutrition_staple_oats">Протеиновая овсянка</string>
+    <string name="nutrition_quick_meal">Быстрый приём пищи</string>
+    <string name="nutrition_eaten">съедено</string>
+    <string name="nutrition_energy_overline">Энергия</string>
+    <string name="nutrition_food_log">Дневник питания</string>
+    <string name="nutrition_edit_targets">Изменить цели питания</string>
+    <string name="nutrition_kcal_over">ккал сверх</string>
+    <string name="nutrition_kcal_left">ккал осталось</string>
+    <string name="nutrition_workout_burn">расход на тренировку</string>
+    <string name="nutrition_allowed">допустимо</string>
+    <string name="nutrition_protein">Белок</string>
+    <string name="nutrition_add_food">Добавить еду</string>
+    <string name="nutrition_fat_overline">ЖИР</string>
+    <string name="nutrition_burned">сожжено</string>
+    <string name="nutrition_surplus">профицит</string>
+    <string name="nutrition_deficit">дефицит</string>
+    <string name="nutrition_log_to_estimate_fat">Запишите еду для расчёта сжигания жира</string>
+    <string name="nutrition_fat_surplus_today">профицит жира сегодня</string>
+    <string name="nutrition_fat_burned_today">жира сожжено сегодня</string>
+    <string name="nutrition_seven_days">7 дней</string>
+    <string name="nutrition_no_food_logged">Еда не записана</string>
+    <string name="nutrition_screen_subtitle">Баланс калорий, белок и локальный дневник</string>
+    <string name="nutrition_targets_button">Цели</string>
+    <string name="nutrition_empty_title">За этот день ещё нет записей о еде</string>
+    <string name="nutrition_empty_body">Нажмите + Добавить еду выше, чтобы локально записать калории и белок.</string>
+    <string name="nutrition_delete_meal">Удалить приём пищи</string>
+    <string name="nutrition_disclaimer">Дефицит энергии и жировой эквивалент рассчитываются по оценке 1 кг = 7 700 ккал в ознакомительных целях и не являются медсоветом.</string>
+    <string name="nutrition_edit_meal">Изменить приём пищи</string>
+    <string name="nutrition_meal_name_hint">Название блюда (напр. Курица с рисом)</string>
+    <string name="nutrition_calories_label">Калории (ккал)</string>
+    <string name="nutrition_protein_label">Белок (г)</string>
+    <string name="nutrition_recent_foods">Недавняя еда</string>
+    <string name="nutrition_quick_staples">Быстрый выбор</string>
+    <string name="nutrition_cancel">Отмена</string>
+    <string name="nutrition_save_food">Сохранить еду</string>
+    <string name="nutrition_update_meal">Обновить приём пищи</string>
+    <string name="nutrition_targets_title">Цели питания</string>
+    <string name="nutrition_daily_calorie_target">Дневная цель калорий</string>
+    <string name="nutrition_daily_protein_target">Дневная цель белка</string>
+    <string name="nutrition_workout_burn_goal">Цель расхода на тренировках</string>
+    <string name="nutrition_apply_buffer">Добавлять +10% запас к съеденному</string>
+    <string name="nutrition_workout_eat_back">Учитывать калории тренировок</string>
+    <string name="nutrition_show_on_today">Показывать на экране Сегодня</string>
+    <string name="nutrition_buffer_helper">Дополнительный запас +10% помогает учесть типичную недооценку размеров порций.</string>
+    <string name="nutrition_save">Сохранить</string>
 </resources>
+
 

@@ -1942,6 +1942,12 @@ struct TodayView: View {
         switch section {
         case .hero:
             classicHeroSection
+            NutritionTodaySection(
+                selectedDayKey: selectedDayKey,
+                preloadedWorkouts: workouts,
+                showOpenFullLogLink: true,
+                respectShowOnTodayToggle: true
+            )
         case .liveSession:
             if liveSessionsBeta { liveSessionStartSection }
         case .synthesis:

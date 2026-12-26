@@ -2871,5 +2871,60 @@
     <string name="workouts_daily_effort_target">每日运动负荷目标</string>
     <string name="trends_tl_tooltip_form">CTL %1$s · ATL %2$s · 状态 %3$s</string>
     <string name="coach_clear_conversation_button">清除对话</string>
+    <!-- Nutrition, energy budget & fat burn strings -->
+    <string name="nav_nutrition">营养</string>
+    <string name="nutrition_staple_yogurt">希腊酸奶配浆果</string>
+    <string name="nutrition_staple_eggs">鸡蛋配吐司</string>
+    <string name="nutrition_staple_chicken">鸡肉米饭碗</string>
+    <string name="nutrition_staple_shake">蛋白粉饮品</string>
+    <string name="nutrition_staple_salmon">三文鱼配米饭</string>
+    <string name="nutrition_staple_cottage">茅屋奶酪碗</string>
+    <string name="nutrition_staple_steak">牛排配时蔬</string>
+    <string name="nutrition_staple_oats">高蛋白燕麦粥</string>
+    <string name="nutrition_quick_meal">快捷餐食</string>
+    <string name="nutrition_eaten">已摄入</string>
+    <string name="nutrition_energy_overline">能量</string>
+    <string name="nutrition_food_log">饮食记录</string>
+    <string name="nutrition_edit_targets">编辑营养目标</string>
+    <string name="nutrition_kcal_over">千卡超出</string>
+    <string name="nutrition_kcal_left">千卡剩余</string>
+    <string name="nutrition_workout_burn">训练消耗</string>
+    <string name="nutrition_allowed">每日预算</string>
+    <string name="nutrition_protein">蛋白质</string>
+    <string name="nutrition_add_food">添加食物</string>
+    <string name="nutrition_fat_overline">脂肪</string>
+    <string name="nutrition_burned">消耗</string>
+    <string name="nutrition_surplus">盈余</string>
+    <string name="nutrition_deficit">缺口</string>
+    <string name="nutrition_log_to_estimate_fat">记录饮食以估算今日燃脂量</string>
+    <string name="nutrition_fat_surplus_today">今日脂肪盈余</string>
+    <string name="nutrition_fat_burned_today">今日预计燃脂</string>
+    <string name="nutrition_seven_days">7 天</string>
+    <string name="nutrition_no_food_logged">未记录饮食</string>
+    <string name="nutrition_screen_subtitle">能量预算、蛋白质与本地饮食记录</string>
+    <string name="nutrition_targets_button">目标</string>
+    <string name="nutrition_empty_title">当天尚未记录餐食</string>
+    <string name="nutrition_empty_body">点击上方的 + 添加食物，即可在设备本地记录热量与蛋白质。</string>
+    <string name="nutrition_delete_meal">删除餐食</string>
+    <string name="nutrition_disclaimer">能量缺口与燃脂估算采用 1 kg = 7,700 kcal 的常规换算，仅供日常健康参考，不构成医疗或膳食建议。</string>
+    <string name="nutrition_edit_meal">编辑餐食</string>
+    <string name="nutrition_meal_name_hint">餐食名称（如鸡肉饭碗）</string>
+    <string name="nutrition_calories_label">热量 (kcal)</string>
+    <string name="nutrition_protein_label">蛋白质 (g)</string>
+    <string name="nutrition_recent_foods">最近添加</string>
+    <string name="nutrition_quick_staples">常用快选</string>
+    <string name="nutrition_cancel">取消</string>
+    <string name="nutrition_save_food">保存食物</string>
+    <string name="nutrition_update_meal">更新餐食</string>
+    <string name="nutrition_targets_title">营养目标</string>
+    <string name="nutrition_daily_calorie_target">每日热量目标</string>
+    <string name="nutrition_daily_protein_target">每日蛋白质目标</string>
+    <string name="nutrition_workout_burn_goal">训练消耗目标</string>
+    <string name="nutrition_apply_buffer">对摄入热量增加 +10% 冗余</string>
+    <string name="nutrition_workout_eat_back">训练消耗折算比例</string>
+    <string name="nutrition_show_on_today">在“今日”页面显示</string>
+    <string name="nutrition_buffer_helper">可选的 +10% 冗余有助于抵消日常估算份量偏低带来的误差。</string>
+    <string name="nutrition_save">保存</string>
 </resources>
+
 
