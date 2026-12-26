@@ -27,8 +27,8 @@ object DataCompletenessAdvisor {
     /** Recent sleep nights counted toward full sleep-history completeness. */
     const val sleepHistoryTargetNights: Int = 7
 
-    /** Solid Effort HR sample count threshold (matches ScoreConfidence.solidHrSamples). */
-    const val solidEffortSampleTarget: Int = ScoreConfidence.solidHrSamples
+    /** Solid Effort HR sample count threshold (~1 h at 1 Hz; mirrors ScoreConfidence.solidEffortReadings). */
+    const val solidEffortSampleTarget: Int = 3600
 
     // Completeness score weights (sum = 100).
     const val weightHrvBaseline: Double = 35.0

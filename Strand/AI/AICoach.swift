@@ -342,9 +342,13 @@ final class AICoachEngine: ObservableObject {
     }
 
     /// Contextual suggestion chips for the composer, derived from today's synthesized Daily Brief
-    /// (`CoachSuggestions.smartSuggestions`), falling back to `CoachSuggestions.fallback` when there
-    /// is no usable data. Pure on-device; byte-identical to the Android twin.
-    var suggestions: [String] { CoachSuggestions.smartSuggestions(for: dailyBrief) }
+    /// (`CoachSuggestions.smartSuggestions`), falling back to `CoachSuggestions.suggestions` when there
+    /// is no usable brief data. Pure on-device; byte-identical to the Android twin.
+    var suggestions: [String] {
+        let brief = dailyBrief
+        if brief.hasData { return CoachSuggestions.smartSuggestions(for: brief) }
+        return CoachSuggestions.suggestions(for: repo.days.last, recent: Array(repo.days.suffix(14)))
+    }
 
     /// K7: Follow-up suggestion chips shown after each assistant reply. Static fallback kept for
     /// tests/compatibility; `dynamicFollowUpSuggestions` adapts to today's active levers.

@@ -412,11 +412,17 @@ class AiCoach(
 
     /**
      * Contextual suggestion chips for the composer, derived from today's synthesized Daily Brief
-     * via [CoachSuggestions.smartSuggestions]. Best-effort: returns fallback on failure.
+     * via [CoachSuggestions.smartSuggestions]. Falls back to [CoachSuggestions.suggestions] when no
+     * brief data is available.
      */
     suspend fun suggestions(ctx: Context? = null): List<String> = withContext(Dispatchers.IO) {
-        val brief = runCatching { dailyBrief(ctx) }.getOrNull()
-        if (brief != null) CoachSuggestions.smartSuggestions(brief) else CoachSuggestions.fallback
+        val days = runCatching { repo.daysMerged(activeStrapId()) }.getOrDefault(emptyList())
+        val brief = runCatching { buildDailyBrief(days, ctx) }.getOrNull()
+        if (brief != null && brief.hasData) {
+            CoachSuggestions.smartSuggestions(brief)
+        } else {
+            CoachSuggestions.suggestions(days.lastOrNull(), days.takeLast(14))
+        }
     }
 
     // K7: Follow-up suggestion chips shown after each assistant reply. These are generic

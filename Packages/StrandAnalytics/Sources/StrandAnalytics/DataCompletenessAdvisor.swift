@@ -19,8 +19,8 @@ public enum DataCompletenessAdvisor {
     public static let trustedBaselineNights: Int = 14
     /// Recent sleep nights counted toward full sleep-history completeness.
     public static let sleepHistoryTargetNights: Int = 7
-    /// Solid Effort HR sample count threshold (matches ScoreConfidence.solidEffortReadings).
-    public static let solidEffortSampleTarget: Int = ScoreConfidence.solidEffortReadings
+    /// Solid Effort HR sample count threshold (~1 h at 1 Hz; mirrors ScoreConfidence.solidEffortReadings).
+    public static let solidEffortSampleTarget: Int = 3600
 
     // Completeness score weights (sum = 100).
     public static let weightHrvBaseline: Double = 35.0
