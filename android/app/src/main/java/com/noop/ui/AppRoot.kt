@@ -1024,7 +1024,7 @@ private fun MoreScreen(onNavigate: (String) -> Unit) {
             onValueChange = { searchQuery = it },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            shape = RoundedCornerShape(Metrics.pillRadius),
+            shape = RoundedCornerShape(24.dp),
             placeholder = {
                 Text(
                     stringResource(R.string.more_search_screens),
@@ -1044,7 +1044,7 @@ private fun MoreScreen(onNavigate: (String) -> Unit) {
                     IconButton(onClick = { searchQuery = "" }) {
                         Icon(
                             Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.l10n_workouts_screen_clear_dc30bc0c),
+                            contentDescription = stringResource(R.string.l10n_workouts_screen_clear_search_67300d0f),
                             tint = Palette.textTertiary,
                         )
                     }

@@ -8337,7 +8337,7 @@ class WhoopBleClient(
                     // violation of "a diagnostic may only assert what it can attribute", but a reading,
                     // not a data path. Hardening them is a scope decision, not this change's.
                     if (cmdOff >= 2 && frame.size > cmdOff &&
-                        (frame[cmdOff - 2].toInt() and 0xFF) == PacketType.COMMAND_RESPONSE.rawValue &&
+                        (frame[cmdOff - 2].toInt() and 0xFF) == com.noop.protocol.PacketType.COMMAND_RESPONSE.rawValue &&
                         (frame[cmdOff].toInt() and 0xFF) == CommandNumber.GET_DATA_RANGE.rawValue
                     ) {
                         // #451: dump raw GET_DATA_RANGE response bytes unconditionally (even if decode returns

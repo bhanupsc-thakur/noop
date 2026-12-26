@@ -745,7 +745,7 @@ fun SleepScreen(
                         val age = runCatching { ProfileStore.from(appCtx).age }.getOrNull()
                         val wakeMinutes = runCatching { com.noop.alarm.SmartAlarmStore.from(appCtx).targetMinutes }
                             .getOrDefault(com.noop.analytics.SleepPlannerEngine.defaultWakeMinuteOfDay)
-                        val windDownLead = runCatching { com.noop.ui.WindDownStore.from(appCtx).leadMinutes }
+                        val windDownLead = runCatching { com.noop.alarm.WindDownStore.from(appCtx).leadMinutes }
                             .getOrDefault(com.noop.analytics.SleepPlannerEngine.defaultWindDownLeadMinutes)
                         DailyBriefEngine.build(
                             DailyBriefEngine.Inputs(
