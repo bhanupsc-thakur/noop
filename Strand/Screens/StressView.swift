@@ -1033,6 +1033,17 @@ struct DaytimeLoadLine: View {
     let hours: [DaytimeStress.HourPoint]
 
     private let chartHeight: CGFloat = 78
+    @State private var hoverX: CGFloat? = nil
+
+    private func hourClockLabel(_ hour: Int) -> String {
+        var comps = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        comps.hour = hour
+        comps.minute = 0
+        if let d = Calendar.current.date(from: comps) {
+            return AppClock.hourMinuteFormatter().string(from: d)
+        }
+        return String(format: "%02d:00", hour)
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -1046,8 +1057,14 @@ struct DaytimeLoadLine: View {
             // Contiguous runs of scored hours. Built in a method, not here: this is a
             // `@ViewBuilder` closure and cannot hold statements.
             let runs = scoredRuns(width: w, height: h)
+            let n = max(hours.count, 1)
+            let scoredPoints: [(x: CGFloat, y: CGFloat, hour: Int, level: Double)] = hours.enumerated().compactMap { i, p in
+                guard let lvl = p.level else { return nil }
+                let px = n <= 1 ? w / 2 : w * CGFloat(i) / CGFloat(n - 1)
+                return (px, y(lvl), p.hour, lvl)
+            }
 
-            ZStack {
+            ZStack(alignment: .topLeading) {
                 // Baseline (1.5 of 3) reference line.
                 Path { p in
                     let yb = y(1.5)
@@ -1093,6 +1110,39 @@ struct DaytimeLoadLine: View {
                             .fill(StressRamp.color(level(at: only.1, height: h)))
                             .frame(width: 6, height: 6)
                             .position(x: only.0, y: only.1)
+                    }
+                }
+
+                if let hx = hoverX,
+                   let idx = ChartHoverMath.nearestIndex(toX: hx, xs: scoredPoints.map(\.x)) {
+                    let pt = scoredPoints[idx]
+                    let accent = StressRamp.color(pt.level)
+                    let valueText = String(format: "%.1f / 3.0", pt.level)
+                    CrosshairRule(x: pt.x, height: h)
+                    HighlightDot(color: accent).position(x: pt.x, y: pt.y)
+                    PositionedTooltip(
+                        anchor: CGPoint(x: pt.x, y: pt.y),
+                        container: geo.size,
+                        tooltip: ChartTooltip(
+                            value: valueText,
+                            label: hourClockLabel(pt.hour),
+                            accent: accent
+                        )
+                    )
+                }
+            }
+            .animation(StrandMotion.fade, value: hoverX)
+            .frame(width: w, height: h, alignment: .topLeading)
+            .contentShape(Rectangle())
+            .noopChartTouchScrub(enabled: !scoredPoints.isEmpty, hoverX: $hoverX)
+            .onContinuousHover(coordinateSpace: .local) { phase in
+                guard !scoredPoints.isEmpty else { return }
+                var tx = Transaction()
+                tx.disablesAnimations = true
+                withTransaction(tx) {
+                    switch phase {
+                    case .active(let location): hoverX = location.x
+                    case .ended: hoverX = nil
                     }
                 }
             }

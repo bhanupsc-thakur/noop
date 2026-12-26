@@ -888,7 +888,9 @@ private fun ChartWithAxes(
                             values = values,
                             modifier = Modifier.fillMaxSize(),
                             color = color,
-                            selectionEnabled = false,
+                            selectionEnabled = values.size <= 90,
+                            formatValue = formatY,
+                            selectionLabels = dates.map(::prettyAxisDate),
                         )
                     } else {
                         LineChart(

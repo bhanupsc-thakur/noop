@@ -61,17 +61,16 @@ struct RhythmHost: View {
     /// #1360: why the night is empty, so the empty state reads truthfully. `.gatheringData` until `load`
     /// diagnoses it (or when there simply isn't enough data yet — the honest "try again" default).
     @State private var emptyReason: RhythmEmptyState = .gatheringData
-    @State private var loaded = false
 
     private var consentGiven: Bool { enabled && RhythmConsent.isAccepted(acceptedVersion) }
 
     var body: some View {
         RhythmView(night: night, windows: windows, emptyReason: emptyReason, onClose: onClose)
             // Only compute once consent is given (the view shows the gate otherwise) AND on fresh data.
+            // Re-runs whenever repo.refreshSeq advances after a sync or import so new nights appear.
             .task(id: "\(consentGiven)|\(repo.refreshSeq)") {
-                guard consentGiven, !loaded else { return }
+                guard consentGiven else { return }
                 await load()
-                loaded = true
             }
     }
 

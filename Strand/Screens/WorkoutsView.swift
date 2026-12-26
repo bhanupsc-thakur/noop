@@ -211,6 +211,13 @@ struct WorkoutsView: View {
                 scopeBar
                 rangeBar(rows: windowRows, effectiveRange: resolved)
                 if let postLogNote { postLogBanner(postLogNote) }
+                if !repo.days.isEmpty {
+                    let workoutBrief = DailyBriefEngine.build(.init(
+                        days: repo.days,
+                        profileAge: profile.age
+                    ))
+                    EffortTargetBannerCard(target: workoutBrief.effortTarget, effortScale: effortScale)
+                }
                 effortHero(rows: windowRows, effectiveRange: resolved, groups: groups)
                 summarySection(rows: windowRows, effectiveRange: resolved, groups: groups)
                 heatmapSection()
@@ -2016,6 +2023,7 @@ private struct WorkoutRecoveryTrendChart: View {
                 .animation(StrandMotion.fade, value: hoverX)
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
                 .contentShape(Rectangle())
+                .noopChartTouchScrub(enabled: true, hoverX: $hoverX)
                 .onContinuousHover(coordinateSpace: .local) { phase in
                     // Non-animating transaction: otherwise crossing the plot edge re-runs the line's
                     // draw-on animation and flickers the curve (mirrors TrendChart #104).

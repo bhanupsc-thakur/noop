@@ -323,6 +323,9 @@ public struct Hypnogram: View {
                     .animation(StrandMotion.fade, value: hoverIndex)
                     .animation(StrandMotion.fade, value: highlightedStage)
                     .contentShape(Rectangle())
+                    .noopChartTouchScrubLocation(enabled: showsHover) { location in
+                        hoverIndex = location.flatMap { intervalIndex(atX: $0.x, in: geo.size) }
+                    }
                     .onContinuousHover(coordinateSpace: .local) { phase in
                         guard showsHover else { return }
                         switch phase {

@@ -181,6 +181,9 @@ public struct YearHeatStrip: View {
         .frame(width: gridWidth, height: gridHeight, alignment: .topLeading)
         .overlay(hoverOverlay(weeks: weeks, gridSize: CGSize(width: gridWidth, height: gridHeight)))
         .contentShape(Rectangle())
+        .noopChartTouchScrubLocation(enabled: showsHover) { location in
+            hoverCell = location.flatMap { cellIndex(at: $0, weekCount: weeks.count) }
+        }
         .onContinuousHover(coordinateSpace: .local) { phase in
             guard showsHover else { return }
             switch phase {
