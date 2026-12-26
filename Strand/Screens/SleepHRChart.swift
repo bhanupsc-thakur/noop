@@ -23,6 +23,9 @@ struct SleepHRChart: View {
     let selectedStage: SleepStage?
     /// Clock-time formatter for the hover readout; callers pass their axis formatter so both agree.
     let timeFormatter: DateFormatter
+    /// Optional shared normalized scrub position (0...1 across the night) for multi-track sync with
+    /// the stage rows below. Nil = self-contained hover/touch state.
+    var externalScrubFraction: Binding<CGFloat?>? = nil
 
     @State private var hoverX: CGFloat? = nil
 
@@ -138,12 +141,29 @@ struct SleepHRChart: View {
         }
     }
 
+    private func stageAt(relSec: TimeInterval) -> SleepStage? {
+        intervals.first(where: { relSec >= $0.start && relSec <= $0.end })?.stage
+    }
+
+    private func updateScrub(x: CGFloat?, width: CGFloat) {
+        if let binding = externalScrubFraction {
+            if let x, width > 0 {
+                binding.wrappedValue = min(max(x / width, 0), 1)
+            } else {
+                binding.wrappedValue = nil
+            }
+        } else {
+            hoverX = x
+        }
+    }
+
     /// Crosshair, dot and time + bpm bubble on the bucket nearest the pointer. Uses the Canvas's own
     /// x/y mapping so the dot sits on the drawn line.
     private func hoverLayer(buckets: [HRBucket], nightStartTs: TimeInterval, lo: Double, hi: Double) -> some View {
         GeometryReader { geo in
+            let activeX: CGFloat? = externalScrubFraction?.wrappedValue.map { $0 * geo.size.width } ?? hoverX
             ZStack(alignment: .topLeading) {
-                if let hx = hoverX {
+                if let hx = activeX {
                     let xs = buckets.map {
                         CGFloat((TimeInterval($0.ts) - nightStartTs - origin) / span) * geo.size.width
                     }
@@ -151,28 +171,36 @@ struct SleepHRChart: View {
                         let b = buckets[i]
                         let pt = CGPoint(x: xs[i],
                                          y: geo.size.height * (1 - CGFloat((b.bpm - lo) / max(1, hi - lo))))
+                        let relSec = TimeInterval(b.ts) - nightStartTs
+                        let stage = stageAt(relSec: relSec)
+                        let dotColor = stage.map { StrandPalette.sleepStageColor($0) } ?? StrandPalette.restColor
+                        let clockText = timeFormatter.string(from: Date(timeIntervalSince1970: TimeInterval(b.ts)))
+                        let labelText = stage.map { "\(clockText) · \($0.label)" } ?? clockText
                         CrosshairRule(x: pt.x, height: geo.size.height)
-                        HighlightDot(color: StrandPalette.restColor).position(pt)
+                        HighlightDot(color: dotColor).position(pt)
                         PositionedTooltip(
                             anchor: pt,
                             container: geo.size,
                             tooltip: ChartTooltip(
                                 value: String(localized: "\(Int(b.bpm.rounded())) bpm"),
-                                label: timeFormatter.string(from: Date(timeIntervalSince1970: TimeInterval(b.ts))),
-                                accent: StrandPalette.restColor))
+                                label: labelText,
+                                accent: dotColor))
                     }
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .contentShape(Rectangle())
+            .noopChartTouchScrubLocation(enabled: true) { location in
+                updateScrub(x: location?.x, width: geo.size.width)
+            }
             .onContinuousHover(coordinateSpace: .local) { phase in
                 // Non-animating, as in OverviewHRChart: an animated update makes the readout lag the pointer.
                 var tx = Transaction()
                 tx.disablesAnimations = true
                 withTransaction(tx) {
                     switch phase {
-                    case .active(let location): hoverX = location.x
-                    case .ended: hoverX = nil
+                    case .active(let location): updateScrub(x: location.x, width: geo.size.width)
+                    case .ended: updateScrub(x: nil, width: geo.size.width)
                     }
                 }
             }

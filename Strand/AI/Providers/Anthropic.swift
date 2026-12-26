@@ -31,11 +31,15 @@ struct AnthropicClient: AIProviderClient {
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let json = try await performRequest(req, session: session)
-        guard let content = json["content"] as? [[String: Any]],
-              let first = content.first,
-              let text = (first["text"] as? String)?
-                  .trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
+        guard let content = json["content"] as? [[String: Any]] else {
             throw emptyReplyError(json)   // #1074: surface the provider's real error if the 200 body has one
+        }
+        let text = content.compactMap { block -> String? in
+            if let blockType = block["type"] as? String, blockType != "text" { return nil }
+            return block["text"] as? String
+        }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            throw emptyReplyError(json)
         }
         return text
     }

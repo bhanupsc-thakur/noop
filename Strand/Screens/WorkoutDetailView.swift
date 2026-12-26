@@ -47,6 +47,10 @@ struct WorkoutDetailView: View {
 
     /// Loaded HR curve over the session window (5-min-ish bucket means). Empty until loaded.
     @State private var hrPoints: [TrendPoint] = []
+    /// Android parity: toggle coloring each HR curve segment by its live %HRmax zone.
+    @State private var zoneColorsEnabled = true
+    /// Interactive hover / touch-scrub x-position for the zone-colored HR curve.
+    @State private var hrHoverX: CGFloat? = nil
     /// Per-zone MINUTES for the zones bar: imported zones (duration-weighted) when present, else the
     /// window's raw HR samples binned into age-derived %HRmax zones. nil = no zone split to show.
     @State private var zoneMinutes: [Double]? = nil
@@ -409,6 +413,8 @@ struct WorkoutDetailView: View {
             let values = hrPoints.map(\.value)
             let lo = max(0, (values.min() ?? 60) - 8)
             let hi = (values.max() ?? 180) + 8
+            let zoneSet = profile.hrZoneSet
+            let axisRange = Date(timeIntervalSince1970: TimeInterval(row.startTs))...Date(timeIntervalSince1970: TimeInterval(row.endTs))
             VStack(alignment: .leading, spacing: NoopMetrics.gap) {
                 ChartCard(
                     title: "HEART RATE",
@@ -416,16 +422,33 @@ struct WorkoutDetailView: View {
                     trailing: row.avgHr.map { String(localized: "avg \($0)") },
                     tint: StrandPalette.effortColor
                 ) {
-                    TrendChart(
-                        points: hrPoints,
-                        gradient: StrandPalette.effortGradient,
-                        valueRange: lo...hi,
-                        showsArea: true,
-                        valueFormat: { String(localized: "\(Int($0.rounded())) bpm") },
-                        dateFormat: { Self.tooltipTime.string(from: $0) },
-                        accessibilityLabel: String(localized: "Heart rate during \(WorkoutSource.displaySport(row.sport))"),
-                        workoutTimeAxis: Date(timeIntervalSince1970: TimeInterval(row.startTs))...Date(timeIntervalSince1970: TimeInterval(row.endTs))
-                    )
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Spacer()
+                            Text("Zone-colored curve")
+                                .font(StrandFont.footnote)
+                                .foregroundStyle(StrandPalette.textSecondary)
+                            Toggle(isOn: $zoneColorsEnabled) {
+                                Text("Zone-colored curve")
+                            }
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                        }
+                        if zoneColorsEnabled {
+                            zoneColoredHRChart(points: hrPoints, zoneSet: zoneSet, valueRange: lo...hi, axisRange: axisRange)
+                        } else {
+                            TrendChart(
+                                points: hrPoints,
+                                gradient: StrandPalette.effortGradient,
+                                valueRange: lo...hi,
+                                showsArea: true,
+                                valueFormat: { String(localized: "\(Int($0.rounded())) bpm") },
+                                dateFormat: { Self.tooltipTime.string(from: $0) },
+                                accessibilityLabel: String(localized: "Heart rate during \(WorkoutSource.displaySport(row.sport))"),
+                                workoutTimeAxis: axisRange
+                            )
+                        }
+                    }
                 } footer: {
                     ChartFooter([
                         ("Avg", row.avgHr.map { String(localized: "\($0) bpm") } ?? "–"),
@@ -449,6 +472,144 @@ struct WorkoutDetailView: View {
                 emptyNote("No heart-rate samples were recorded over this session's window.")
             }
         }
+    }
+
+    private func zoneColor(forBPM bpm: Double, zoneSet: HRZoneSet) -> Color {
+        let z = zoneSet.zoneNumber(forBPM: bpm)
+        return z > 0 ? StrandPalette.hrZoneColor(z) : StrandPalette.textTertiary
+    }
+
+    /// Zone-colored session HR curve rendered on Canvas with interactive pointer hover + touch scrub
+    /// tooltip (`bpm · Z{n}`), matching Android's `WorkoutsScreen.kt` zone-colored HR trace.
+    @ViewBuilder
+    private func zoneColoredHRChart(points: [TrendPoint],
+                                    zoneSet: HRZoneSet,
+                                    valueRange: ClosedRange<Double>,
+                                    axisRange: ClosedRange<Date>) -> some View {
+        let lo = valueRange.lowerBound
+        let hi = max(valueRange.upperBound, lo + 1)
+        let startSec = axisRange.lowerBound.timeIntervalSince1970
+        let spanSec = max(1.0, axisRange.upperBound.timeIntervalSince1970 - startSec)
+        let drawn = ChartDownsample.minMaxBucketed(points, threshold: ChartDownsample.markThreshold,
+                                                   targetCount: ChartDownsample.targetVertices)
+        VStack(alignment: .leading, spacing: 6) {
+            GeometryReader { geo in
+                let w = geo.size.width
+                let h = geo.size.height
+                let padV: CGFloat = 6
+                let usableH = max(1, h - padV * 2)
+                let xFor: (Date) -> CGFloat = { date in
+                    let frac = (date.timeIntervalSince1970 - startSec) / spanSec
+                    return min(max(CGFloat(frac), 0), 1) * w
+                }
+                let yFor: (Double) -> CGFloat = { val in
+                    let norm = (val - lo) / (hi - lo)
+                    return padV + (1 - min(max(CGFloat(norm), 0), 1)) * usableH
+                }
+
+                ZStack(alignment: .topLeading) {
+                    Canvas { ctx, size in
+                        // Subtle horizontal bpm gridlines + left labels.
+                        let step = max(10.0, (((hi - lo) / 3) / 10).rounded() * 10)
+                        var grid = (lo / step).rounded(.up) * step
+                        while grid < hi {
+                            let gy = yFor(grid)
+                            var line = Path()
+                            line.move(to: CGPoint(x: 0, y: gy))
+                            line.addLine(to: CGPoint(x: size.width, y: gy))
+                            ctx.stroke(line, with: .color(StrandPalette.hairline.opacity(0.45)), lineWidth: 1)
+                            ctx.draw(
+                                Text(verbatim: "\(Int(grid))")
+                                    .font(.system(size: 9))
+                                    .foregroundColor(StrandPalette.textTertiary),
+                                at: CGPoint(x: 12, y: max(8, gy - 7))
+                            )
+                            grid += step
+                        }
+
+                        // Per-segment zone-colored gradient fill + crisp line stroke.
+                        for i in 1..<drawn.count {
+                            let a = drawn[i - 1]
+                            let b = drawn[i]
+                            let pa = CGPoint(x: xFor(a.date), y: yFor(a.value))
+                            let pb = CGPoint(x: xFor(b.date), y: yFor(b.value))
+                            let segColor = zoneColor(forBPM: a.value, zoneSet: zoneSet)
+                            var fill = Path()
+                            fill.move(to: CGPoint(x: pa.x, y: size.height))
+                            fill.addLine(to: pa)
+                            fill.addLine(to: pb)
+                            fill.addLine(to: CGPoint(x: pb.x, y: size.height))
+                            fill.closeSubpath()
+                            ctx.fill(
+                                fill,
+                                with: .linearGradient(
+                                    Gradient(colors: [segColor.opacity(0.42), segColor.opacity(0.06)]),
+                                    startPoint: CGPoint(x: 0, y: 0),
+                                    endPoint: CGPoint(x: 0, y: size.height)
+                                )
+                            )
+                            var stroke = Path()
+                            stroke.move(to: pa)
+                            stroke.addLine(to: pb)
+                            ctx.stroke(stroke, with: .color(segColor),
+                                       style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+
+                    if let hx = hrHoverX {
+                        let xs = points.map { xFor($0.date) }
+                        if let idx = ChartHoverMath.nearestIndex(toX: hx, xs: xs) {
+                            let p = points[idx]
+                            let cx = xs[idx]
+                            let cy = yFor(p.value)
+                            let zone = zoneSet.zoneNumber(forBPM: p.value)
+                            let dotColor = zoneColor(forBPM: p.value, zoneSet: zoneSet)
+                            let bpmText = String(localized: "\(Int(p.value.rounded())) bpm")
+                            let readout = zone > 0 ? "\(bpmText) · Z\(zone)" : bpmText
+                            CrosshairRule(x: cx, height: h)
+                            HighlightDot(color: dotColor).position(x: cx, y: cy)
+                            PositionedTooltip(
+                                anchor: CGPoint(x: cx, y: cy),
+                                container: geo.size,
+                                tooltip: ChartTooltip(
+                                    value: readout,
+                                    label: Self.tooltipTime.string(from: p.date),
+                                    accent: dotColor
+                                )
+                            )
+                        }
+                    }
+                }
+                .animation(StrandMotion.fade, value: hrHoverX)
+                .frame(width: w, height: h, alignment: .topLeading)
+                .contentShape(Rectangle())
+                .noopChartTouchScrub(enabled: true, hoverX: $hrHoverX)
+                .onContinuousHover(coordinateSpace: .local) { phase in
+                    var tx = Transaction()
+                    tx.disablesAnimations = true
+                    withTransaction(tx) {
+                        switch phase {
+                        case .active(let loc): hrHoverX = loc.x
+                        case .ended: hrHoverX = nil
+                        }
+                    }
+                }
+            }
+            .frame(height: NoopMetrics.chartHeight)
+
+            HStack {
+                Text(Self.tooltipTime.string(from: axisRange.lowerBound))
+                Spacer()
+                Text(Self.tooltipTime.string(from: Date(timeIntervalSince1970: startSec + spanSec / 2)))
+                Spacer()
+                Text(Self.tooltipTime.string(from: axisRange.upperBound))
+            }
+            .font(StrandFont.footnote)
+            .foregroundStyle(StrandPalette.textTertiary)
+            .accessibilityHidden(true)
+        }
+        .accessibilityLabel(String(localized: "Heart rate during \(WorkoutSource.displaySport(row.sport))"))
     }
 
     /// #18: whether the displayed Avg HR was edited away from what this HR trace implies. True only when the

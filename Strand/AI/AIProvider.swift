@@ -343,13 +343,55 @@ func performRequest(_ req: URLRequest, session: URLSession) async throws -> [Str
 }
 
 /// Best-effort extraction of a human-readable message from a provider error body.
+/// Handles standard `{error:{message}}`, Gemini streaming JSON arrays `[{error:{message}}]`,
+/// gateway `{detail:...}` / `{message:...}`, and bounded plain-text error bodies.
 func providerErrorMessage(from data: Data) -> String {
-    guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return "" }
-
-    if let err = obj["error"] as? [String: Any], let msg = err["message"] as? String { return msg }
-    if let msg = obj["message"] as? String { return msg }
-
+    if let parsed = try? JSONSerialization.jsonObject(with: data) {
+        if let obj = parsed as? [String: Any], let msg = extractErrorString(from: obj) { return msg }
+        if let arr = parsed as? [[String: Any]] {
+            for obj in arr {
+                if let msg = extractErrorString(from: obj) { return msg }
+            }
+        }
+    }
+    if let raw = String(data: data, encoding: .utf8)?
+        .trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+        return String(raw.prefix(300))
+    }
     return ""
+}
+
+private func extractErrorString(from obj: [String: Any]) -> String? {
+    if let err = obj["error"] as? [String: Any], let msg = err["message"] as? String, !msg.isEmpty { return msg }
+    if let msg = obj["message"] as? String, !msg.isEmpty { return msg }
+    if let detail = obj["detail"] as? String, !detail.isEmpty { return detail }
+    return nil
+}
+
+/// True for OpenAI GPT-5+/6+ and o-series reasoning models that expect `max_completion_tokens`
+/// and reject `max_tokens` or non-default `temperature`. Handles provider-prefixed gateway ids
+/// (e.g. `openai/gpt-5-mini`). Parity with Android `AiCoach.prefersModernOpenAiParams`.
+func openAIPrefersModernParams(model: String) -> Bool {
+    let base = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        .lowercased()
+        .split(separator: "/")
+        .last
+        .map(String.init) ?? ""
+    return base.hasPrefix("gpt-5")
+        || base.hasPrefix("gpt-6")
+        || base.hasPrefix("o1")
+        || base.hasPrefix("o3")
+        || base.hasPrefix("o4")
+}
+
+/// True when an HTTP 400 error body indicates a `max_tokens` / `max_completion_tokens` /
+/// `temperature` parameter mismatch worth retrying with the alternate parameter shape.
+func shouldRetryOpenAIModernParams(detail: String) -> Bool {
+    let d = detail.lowercased()
+    return d.contains("max_completion_tokens")
+        || d.contains("max_tokens")
+        || d.contains("temperature")
+        || d.contains("unsupported")
 }
 
 /// #1074: the error to throw when a 200 response has no assistant content. Some OpenAI-compatible

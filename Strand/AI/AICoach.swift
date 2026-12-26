@@ -2,6 +2,7 @@ import Foundation
 import Combine
 import Security
 import WhoopStore
+import WhoopProtocol
 import StrandAnalytics
 import StrandImport
 
@@ -327,20 +328,39 @@ final class AICoachEngine: ObservableObject {
         objectWillChange.send()
     }
 
-    /// Contextual suggestion chips for the composer, derived from today's bands via `CoachSuggestions`.
-    /// Reads only on-device `repo.days`; pure, byte-identical to the Android twin. Returns the stable
-    /// generic fallback when there is no usable data for today.
-    var suggestions: [String] { CoachSuggestions.suggestions(for: repo.days.last, recent: repo.days) }
+    /// Deterministic, zero-network daily physiological brief synthesized from local metrics.
+    var dailyBrief: DailyBriefEngine.Brief {
+        let days = repo.days
+        let hasImported = days.count >= 7 && days.contains { $0.spo2Pct != nil }
+        return DailyBriefEngine.build(.init(
+            days: days,
+            deviceFamily: repo.activeDeviceFamily(),
+            targetWakeMinuteOfDay: WindDownNudge.wakeMinutes,
+            windDownLeadMinutes: WindDownNudge.leadMinutes,
+            hasImportedHistory: hasImported
+        ))
+    }
 
-    /// K7: Follow-up suggestion chips shown after each assistant reply. These are generic
-    /// conversational follow-ups (not data-derived) so the user can dig deeper without typing.
-    /// Byte-identical to the Android twin's `followUpSuggestions`.
+    /// Contextual suggestion chips for the composer, derived from today's synthesized Daily Brief
+    /// (`CoachSuggestions.smartSuggestions`), falling back to `CoachSuggestions.suggestions` when there
+    /// is no usable brief data. Pure on-device; byte-identical to the Android twin.
+    var suggestions: [String] {
+        let brief = dailyBrief
+        if brief.hasData { return CoachSuggestions.smartSuggestions(for: brief) }
+        return CoachSuggestions.suggestions(for: repo.days.last, recent: Array(repo.days.suffix(14)))
+    }
+
+    /// K7: Follow-up suggestion chips shown after each assistant reply. Static fallback kept for
+    /// tests/compatibility; `dynamicFollowUpSuggestions` adapts to today's active levers.
     static let followUpSuggestions: [String] = [
         "Tell me more about that",
         "What should I do next?",
         "How does today compare to this week?",
         "Give me a specific action plan",
     ]
+
+    /// Data-aware follow-up chips tailored to today's Effort Target, Sleep Plan, and Training Load.
+    var dynamicFollowUpSuggestions: [String] { CoachSuggestions.followUpSuggestions(for: dailyBrief) }
 
     /// K12: Rough token estimate for the next send, based on the current draft + context size.
     /// Uses the standard ~4 chars/token heuristic. This is an estimate only — actual token counts
@@ -951,10 +971,13 @@ final class AICoachEngine: ObservableObject {
         return clean.isEmpty ? nil : clean
     }
 
-    /// Full data context = the metrics summary + recent workouts (+ an OPT-IN on-device-signals summary
-    /// when the second consent is on). Used when the user has granted data access.
+    /// Full data context = the metrics summary + synthesized on-device intelligence + recent
+    /// workouts (+ an OPT-IN on-device-signals summary when the second consent is on). Used when
+    /// the user has granted data access.
     func buildFullContext() async -> String {
         var ctx = buildContext()
+        let synthesized = DailyBriefEngine.promptContext(for: dailyBrief)
+        if !synthesized.isEmpty { ctx += "\n\n" + synthesized }
         ctx += "\n\n" + (await recentWorkoutsBlock())
         // Derived stress: a single Baevsky Stress Index summary line over today's R-R, computed the same
         // way StressView does. Gated here under `dataConsent` (the caller only reaches buildFullContext()

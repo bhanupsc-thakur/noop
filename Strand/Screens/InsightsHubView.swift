@@ -421,6 +421,8 @@ private struct DoseCurveChart: View {
     let unitLabel: String
     let outcomeName: String
 
+    @State private var hoverX: CGFloat? = nil
+
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
@@ -472,6 +474,41 @@ private struct DoseCurveChart: View {
                         .fill(accent)
                         .frame(width: 5, height: 5)
                         .position(x: xFor(i), y: yFor(points[i].outcomeDelta))
+                }
+
+                if let hx = hoverX,
+                   let idx = ChartHoverMath.nearestIndex(toX: hx, count: points.count, width: w) {
+                    let pt = points[idx]
+                    let cx = xFor(idx)
+                    let cy = yFor(pt.outcomeDelta)
+                    let deltaText = String(format: "%+.1f", pt.outcomeDelta)
+                    let doseText = "\(pt.dose) \(unitLabel)"
+                    CrosshairRule(x: cx, height: h)
+                    HighlightDot(color: accent).position(x: cx, y: cy)
+                    PositionedTooltip(
+                        anchor: CGPoint(x: cx, y: cy),
+                        container: geo.size,
+                        tooltip: ChartTooltip(
+                            value: "\(deltaText) \(outcomeName)",
+                            label: doseText,
+                            accent: accent
+                        )
+                    )
+                }
+            }
+            .animation(StrandMotion.fade, value: hoverX)
+            .frame(width: w, height: h, alignment: .topLeading)
+            .contentShape(Rectangle())
+            .noopChartTouchScrub(enabled: !points.isEmpty, hoverX: $hoverX)
+            .onContinuousHover(coordinateSpace: .local) { phase in
+                guard !points.isEmpty else { return }
+                var tx = Transaction()
+                tx.disablesAnimations = true
+                withTransaction(tx) {
+                    switch phase {
+                    case .active(let location): hoverX = location.x
+                    case .ended: hoverX = nil
+                    }
                 }
             }
         }

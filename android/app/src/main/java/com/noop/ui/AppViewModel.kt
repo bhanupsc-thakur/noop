@@ -1905,6 +1905,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         rescoreAfterEdit()
     }
 
+    private val _sleepRefreshSeq = MutableStateFlow(0)
+    /** Monotonic counter bumped after every sleep edit/delete so SleepScreen reloads even when `days` is unchanged. */
+    val sleepRefreshSeq: StateFlow<Int> = _sleepRefreshSeq.asStateFlow()
+
     /** Persist a bed/wake edit across a BRIDGED night's fragments (#1492), then re-score as
      *  [updateSleepSessionTimes] does. The single-row call edits the winning fragment only, which on a
      *  split night defines neither the displayed bedtime nor the displayed wake. */
@@ -1913,6 +1917,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         runCatching { repository.updateSleepGroupTimes(group, newStartTs, newEndTs) }
         rescoreAfterEdit()
+        _sleepRefreshSeq.value += 1
+    }
+
+    /** Launch [updateSleepGroupTimes] in [viewModelScope] so navigating away from Sleep immediately
+     *  after tapping Save never cancels the DB write or rescore (#2943). */
+    fun commitSleepGroupEdit(
+        group: List<com.noop.data.SleepSession>, newStartTs: Long, newEndTs: Long,
+    ) {
+        viewModelScope.launch { updateSleepGroupTimes(group, newStartTs, newEndTs) }
     }
 
     /** Delete one sleep session, then re-score the affected day immediately so the dashboard aggregates
@@ -1922,6 +1935,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun deleteSleepSession(session: com.noop.data.SleepSession) {
         runCatching { repository.deleteSleepSession(session) }
         rescoreAfterEdit()
+        _sleepRefreshSeq.value += 1
+    }
+
+    /** Launch [deleteSleepSession] in [viewModelScope] so navigating away cannot cancel the delete. */
+    fun commitDeleteSleepSession(session: com.noop.data.SleepSession) {
+        viewModelScope.launch { deleteSleepSession(session) }
     }
 
     /** Undo the most recent sleep delete (#65): restore the row into its ORIGINAL namespace, lift the

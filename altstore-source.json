@@ -1,11 +1,11 @@
 {
   "name": "NOOP",
-  "identifier": "com.noopapp.noop.altstore",
-  "sourceURL": "https://raw.githubusercontent.com/ryanbr/noop/main/altstore-source.json",
+  "identifier": "com.bhanupsc-thakur.noop.altstore",
+  "sourceURL": "https://raw.githubusercontent.com/bhanupsc-thakur/noop/main/altstore-source.json",
   "subtitle": "A standalone WHOOP app — your strap, your device, fully offline.",
-  "description": "An AltStore / SideStore source for NOOP, the independent open-source WHOOP companion. Add this source to get one-tap updates for the sideloaded iOS build.\n\nNOOP is not affiliated with WHOOP. It reads a strap you own, directly over Bluetooth, on your own device — no WHOOP app, no subscription, no cloud.",
-  "iconURL": "https://github.com/ryanbr/noop/raw/main/Strand/Resources/Assets.xcassets/AppIcon.appiconset/icon_512x512.png",
-  "website": "https://github.com/ryanbr/noop",
+  "description": "An AltStore / SideStore source for NOOP, the independent WHOOP companion (fork of ryanbr/noop). Add this source to get one-tap updates for the sideloaded iOS build.\n\nNOOP is not affiliated with WHOOP. It reads a strap you own, directly over Bluetooth, on your own device — no WHOOP app, no subscription, no cloud.",
+  "iconURL": "https://github.com/bhanupsc-thakur/noop/raw/main/Strand/Resources/Assets.xcassets/AppIcon.appiconset/icon_512x512.png",
+  "website": "https://github.com/bhanupsc-thakur/noop",
   "tintColor": "44E2B0",
   "apps": [
     {
@@ -13,8 +13,8 @@
       "bundleIdentifier": "com.noopapp.noop",
       "developerName": "NoopApp",
       "subtitle": "Read your own WHOOP strap, fully offline.",
-      "localizedDescription": "NOOP talks to a WHOOP 4.0 / 5.0 / MG strap you own directly over Bluetooth — no WHOOP app, no subscription, no cloud. Live heart rate, history sync, and NOOP's own Charge / Effort / Rest scores, all computed on-device and stored only on your iPhone.\n\nIndependent and experimental; not affiliated with WHOOP. Source: https://github.com/ryanbr/noop",
-      "iconURL": "https://github.com/ryanbr/noop/raw/main/Strand/Resources/Assets.xcassets/AppIcon.appiconset/icon_512x512.png",
+      "localizedDescription": "NOOP talks to a WHOOP 4.0 / 5.0 / MG strap you own directly over Bluetooth — no WHOOP app, no subscription, no cloud. Live heart rate, history sync, and NOOP's own Charge / Effort / Rest scores, all computed on-device and stored only on your iPhone.\n\nIndependent and experimental; not affiliated with WHOOP. Source: https://github.com/bhanupsc-thakur/noop (fork of https://github.com/ryanbr/noop)",
+      "iconURL": "https://github.com/bhanupsc-thakur/noop/raw/main/Strand/Resources/Assets.xcassets/AppIcon.appiconset/icon_512x512.png",
       "tintColor": "44E2B0",
       "category": "healthcare-fitness",
       "screenshotURLs": [],
@@ -1453,7 +1453,9 @@
           "NSHealthShareUsageDescription": "NOOP reads your own Apple Health data on-device to compute recovery, strain, and sleep. Nothing leaves your device.",
           "NSHealthUpdateUsageDescription": "NOOP writes the metrics it computes from your strap back into Apple Health, on-device and only when you allow it.",
           "NSLocationWhenInUseUsageDescription": "NOOP records your route during an outdoor workout to show distance, pace, and a map, and keeps recording while the screen is off. The route stays on your device. Nothing leaves it.",
-          "NSMotionUsageDescription": "NOOP reads your iPhone's step count for a walking or running workout to show steps in the activity summary. It stays on your device. Nothing leaves it."
+          "NSMotionUsageDescription": "NOOP reads your iPhone's step count for a walking or running workout to show steps in the activity summary. It stays on your device. Nothing leaves it.",
+          "NSMicrophoneUsageDescription": "NOOP uses the microphone on-device when you choose voice input in AI Coach. Audio is transcribed locally and never uploaded.",
+          "NSSpeechRecognitionUsageDescription": "NOOP transcribes your voice on-device when you dictate a question to AI Coach."
         }
       },
       "version": "12.0.0",

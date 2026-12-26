@@ -312,6 +312,25 @@ fun WorkoutsScreen(vm: AppViewModel) {
             )
             }
             postLogNote?.let { item { PostLogNoteBanner(it) } }
+            if (recentDays.isNotEmpty()) {
+                item {
+                    val workoutContext = LocalContext.current
+                    val effortScale = remember { UnitPrefs.effortScale(workoutContext) }
+                    val profileAge = remember { ProfileStore.from(workoutContext.applicationContext).age }
+                    val workoutBrief = remember(recentDays, profileAge) {
+                        com.noop.analytics.DailyBriefEngine.build(
+                            com.noop.analytics.DailyBriefEngine.Inputs(
+                                days = recentDays,
+                                profileAge = profileAge,
+                            ),
+                        )
+                    }
+                    EffortTargetBannerCard(
+                        target = workoutBrief.effortTarget,
+                        effortScale = effortScale,
+                    )
+                }
+            }
             item { EffortHero(rows = windowRows, effectiveRange = resolved, groups = groups) }
             item { SummarySection(rows = windowRows, effectiveRange = resolved, groups = groups) }
             item { CalorieHeatmapSection(recentDays) }

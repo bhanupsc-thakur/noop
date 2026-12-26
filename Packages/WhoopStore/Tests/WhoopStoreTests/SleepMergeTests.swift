@@ -142,4 +142,13 @@ final class SleepMergeTests: XCTestCase {
         let merged = SleepMerge.merge(imported: [imp], computed: [night, nap], endDay: dayKey)
         XCTAssertEqual(merged.map(\.startTs), [0, 14 * 3600])
     }
+
+    func testUserEditedComputedBeatsUneditedImport() {
+        let comp = CachedSleepSession(startTs: 0, endTs: 8 * 3600, efficiency: nil,
+                                      restingHr: nil, avgHrv: nil, stagesJSON: someStages,
+                                      userEdited: true)
+        let imp = session(start: 3600, end: 8 * 3600, stages: someStages)
+        let merged = SleepMerge.merge(imported: [imp], computed: [comp], endDay: dayKey)
+        XCTAssertEqual(merged.map(\.startTs), [0])
+    }
 }

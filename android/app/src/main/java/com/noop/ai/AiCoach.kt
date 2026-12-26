@@ -1,7 +1,9 @@
 package com.noop.ai
 
 import android.content.Context
+import com.noop.alarm.WindDownStore
 import com.noop.analytics.CoachSuggestions
+import com.noop.analytics.DailyBriefEngine
 import com.noop.analytics.EffectRanker
 import com.noop.analytics.LabMarkerCategory
 import com.noop.analytics.MarkerCatalog
@@ -14,8 +16,10 @@ import com.noop.data.LabMarkerRow
 import com.noop.data.WhoopRepository
 import com.noop.ingest.ActivityFileImporter
 import com.noop.ingest.LiftingImporter
+import com.noop.protocol.DeviceFamily
 import com.noop.ui.NoopPrefs
 import com.noop.data.WorkoutRow
+import com.noop.ui.ProfileStore
 import com.noop.ui.UnitFormatter
 import com.noop.ui.UnitSystem
 import com.noop.ui.UnitPrefs
@@ -128,8 +132,11 @@ class AiCoach(
             // like the blocks around it; a read that throws leaves the day table standing rather than
             // failing the send. Matches where Swift appends it in `buildFullContext`.
             val workouts = runCatching { recentWorkoutsBlock(ctx) }.getOrNull()
+            val brief = runCatching { buildDailyBrief(days, ctx) }.getOrNull()
+            val synthesized = brief?.let { DailyBriefEngine.promptContext(it) }
             val full = buildString {
                 append(buildContext(days))
+                if (!synthesized.isNullOrBlank()) append("\n\n").append(synthesized)
                 if (!workouts.isNullOrBlank()) append("\n\n").append(workouts)
                 if (!stress.isNullOrBlank()) append("\n\n").append(stress)
                 if (!signals.isNullOrBlank()) append("\n\n").append(signals)
@@ -147,6 +154,14 @@ class AiCoach(
         // small local context window (e.g. Ollama's 2048-token default). The first user turn carries
         // the data context, so it is always kept; the middle is dropped, the recent tail retained.
         // K13: summarize the dropped middle so the model retains context continuity (best-effort).
+        summarizeDroppedMiddleIfNeeded(
+            full = groundedFull,
+            provider = provider,
+            model = model,
+            key = key,
+            customBaseUrl = customBaseUrl,
+            customAuthHeader = customAuthHeader,
+        )
         val grounded = trimmedHistory(groundedFull, MAX_HISTORY_TURNS)
         val groundedWithSummary = injectDroppedSummary(grounded, groundedFull)
 
@@ -210,8 +225,11 @@ class AiCoach(
             // like the blocks around it; a read that throws leaves the day table standing rather than
             // failing the send. Matches where Swift appends it in `buildFullContext`.
             val workouts = runCatching { recentWorkoutsBlock(ctx) }.getOrNull()
+            val brief = runCatching { buildDailyBrief(days, ctx) }.getOrNull()
+            val synthesized = brief?.let { DailyBriefEngine.promptContext(it) }
             val full = buildString {
                 append(buildContext(days))
+                if (!synthesized.isNullOrBlank()) append("\n\n").append(synthesized)
                 if (!workouts.isNullOrBlank()) append("\n\n").append(workouts)
                 if (!stress.isNullOrBlank()) append("\n\n").append(stress)
                 if (!signals.isNullOrBlank()) append("\n\n").append(signals)
@@ -222,6 +240,14 @@ class AiCoach(
         }
 
         val systemPrompt = resolveSystemPrompt(ctx)
+        summarizeDroppedMiddleIfNeeded(
+            full = groundedFull,
+            provider = provider,
+            model = model,
+            key = key,
+            customBaseUrl = customBaseUrl,
+            customAuthHeader = customAuthHeader,
+        )
         val grounded = trimmedHistory(groundedFull, MAX_HISTORY_TURNS)
         val groundedWithSummary = injectDroppedSummary(grounded, groundedFull)
 
@@ -350,16 +376,53 @@ class AiCoach(
     // ---------------------------------------------------------------------------------------
 
     /**
-     * Contextual suggestion chips for the composer, derived from today's bands via
-     * [CoachSuggestions]. Reads only on-device `daysMerged` (the same merged read the context
-     * builder uses, so a live strap's scores under "my-whoop-noop" are not missed); pure,
-     * byte-identical to the Swift twin `AICoachEngine.suggestions`. Returns the stable generic
-     * fallback when there is no usable data. Best-effort: a repo failure yields the fallback,
-     * never throws.
+     * Synthesize today's zero-network offline daily briefing from stored metrics + preferences.
      */
-    suspend fun suggestions(): List<String> = withContext(Dispatchers.IO) {
+    suspend fun dailyBrief(ctx: Context? = null): DailyBriefEngine.Brief = withContext(Dispatchers.IO) {
         val days = runCatching { repo.daysMerged(activeStrapId()) }.getOrDefault(emptyList())
-        CoachSuggestions.suggestions(days.lastOrNull(), days)
+        buildDailyBrief(days, ctx)
+    }
+
+    internal suspend fun buildDailyBrief(
+        days: List<DailyMetric>,
+        ctx: Context? = null,
+    ): DailyBriefEngine.Brief {
+        val id = activeStrapId()
+        val deviceRow = runCatching { repo.pairedDevices().firstOrNull { it.id == id } }.getOrNull()
+        val family = DeviceFamily.forRegistryDevice(deviceRow?.model, deviceRow?.brand)
+        val profileAge = ctx?.let { runCatching { ProfileStore.from(it.applicationContext).age }.getOrNull() }
+        val wakeMinutes = ctx?.let {
+            runCatching { com.noop.alarm.SmartAlarmStore.from(it.applicationContext).targetMinutes }.getOrNull()
+        } ?: com.noop.analytics.SleepPlannerEngine.defaultWakeMinuteOfDay
+        val windDownLead = ctx?.let {
+            runCatching { WindDownStore.from(it.applicationContext).leadMinutes }.getOrNull()
+        } ?: com.noop.analytics.SleepPlannerEngine.defaultWindDownLeadMinutes
+        val hasImported = days.size >= 7 && days.any { it.spo2Pct != null }
+        return DailyBriefEngine.build(
+            DailyBriefEngine.Inputs(
+                days = days,
+                deviceFamily = family,
+                profileAge = profileAge,
+                targetWakeMinuteOfDay = wakeMinutes,
+                windDownLeadMinutes = windDownLead,
+                hasImportedHistory = hasImported,
+            ),
+        )
+    }
+
+    /**
+     * Contextual suggestion chips for the composer, derived from today's synthesized Daily Brief
+     * via [CoachSuggestions.smartSuggestions]. Falls back to [CoachSuggestions.suggestions] when no
+     * brief data is available.
+     */
+    suspend fun suggestions(ctx: Context? = null): List<String> = withContext(Dispatchers.IO) {
+        val days = runCatching { repo.daysMerged(activeStrapId()) }.getOrDefault(emptyList())
+        val brief = runCatching { buildDailyBrief(days, ctx) }.getOrNull()
+        if (brief != null && brief.hasData) {
+            CoachSuggestions.smartSuggestions(brief)
+        } else {
+            CoachSuggestions.suggestions(days.lastOrNull(), days.takeLast(14))
+        }
     }
 
     // K7: Follow-up suggestion chips shown after each assistant reply. These are generic
@@ -371,6 +434,59 @@ class AiCoach(
         "How does today compare to this week?",
         "Give me a specific action plan",
     )
+
+    // K13: When the conversation overflows the sliding window, summarize the dropped middle turns
+    // into a compact note so the model retains continuity. Best-effort; mirrors Swift
+    // `AICoachEngine.summarizeDroppedMiddleIfNeeded`.
+    private fun summarizeDroppedMiddleIfNeeded(
+        full: List<ChatMsg>,
+        provider: AiProvider,
+        model: String,
+        key: String?,
+        customBaseUrl: String,
+        customAuthHeader: CustomAiAuthHeader,
+    ) {
+        if (full.size <= MAX_HISTORY_TURNS + 1) return
+        val firstUserIdx = full.indexOfFirst { it.role == "user" }
+        val recentStart = full.size - MAX_HISTORY_TURNS
+        if (firstUserIdx < 0 || firstUserIdx >= recentStart) return
+
+        val dropped = full.subList(firstUserIdx + 1, recentStart)
+        if (dropped.isEmpty()) return
+        val signature = dropped.map { "${it.role}:${it.text}" }
+        if (droppedSummaryKey == signature) return
+        droppedSummaryKey = signature
+
+        val transcript = dropped.joinToString("\n") { m ->
+            "${if (m.role == "user") "User" else "Coach"}: ${m.text}"
+        }
+        val prompt = "You are a concise summarizer. Summarize the following conversation in 2-3 " +
+            "sentences, preserving the key advice and any specific numbers or recommendations.\n\n$transcript"
+        val wire = listOf(ChatMsg(role = "user", text = prompt))
+        val summary = runCatching {
+            when (provider) {
+                AiProvider.OPENAI ->
+                    callOpenAiCompatible(provider, provider.endpoint, model, key, wire, "")
+                AiProvider.ANTHROPIC ->
+                    callAnthropic(provider, model, key!!, wire, "")
+                AiProvider.GEMINI ->
+                    callGemini(provider, model, key!!, wire, "")
+                AiProvider.CUSTOM ->
+                    callOpenAiCompatible(
+                        provider,
+                        customChatUrl(customBaseUrl),
+                        model,
+                        key,
+                        wire,
+                        "",
+                        customAuthHeader,
+                    )
+            }
+        }.getOrNull()?.trim()
+        if (!summary.isNullOrEmpty()) {
+            droppedSummary = "Summary of earlier conversation: $summary"
+        }
+    }
 
     // K13: Inject the cached summary of the dropped middle into the first user turn of the
     // windowed history, so the model sees continuity instead of a gap. Best-effort: when no
@@ -594,6 +710,7 @@ class AiCoach(
             val recoveryByDay = days.mapNotNull { d -> d.recovery?.let { d.day to it } }.toMap()
             val ranked = runCatching { EffectRanker.rank(behaviours, controls, recoveryByDay, "Charge") }
                 .getOrDefault(emptyList())
+                .filter { it.effect.significant }
                 .take(3)
             if (ranked.isNotEmpty()) {
                 sb.append("ON-DEVICE PATTERNS (associations in the user's own logged days — not causes, ")
@@ -687,6 +804,7 @@ class AiCoach(
             messages.put(JSONObject().put("role", m.role).put("content", m.text))
         }
 
+        val preferModern = prefersModernOpenAiParams(model)
         val (code, text) = executeOpenAiCompatible(
             provider = provider,
             url = url,
@@ -694,7 +812,7 @@ class AiCoach(
             messages = messages,
             key = key,
             customAuthHeader = customAuthHeader,
-            modernParams = false,
+            modernParams = preferModern,
         )
         val responseText = if (code in 200..299) {
             text
@@ -706,7 +824,7 @@ class AiCoach(
                 messages = messages,
                 key = key,
                 customAuthHeader = customAuthHeader,
-                modernParams = true,
+                modernParams = !preferModern,
             )
             if (retryCode !in 200..299) throw httpError(provider, retryCode, retryText)
             retryText
@@ -716,10 +834,8 @@ class AiCoach(
 
         val json = parse(responseText)
         val firstChoice = json.optJSONArray("choices")?.optJSONObject(0)
-        val content = firstChoice
-            ?.optJSONObject("message")
-            ?.optString("content")
-            ?.trim()
+        val msgObj = firstChoice?.optJSONObject("message")
+        val content = if (msgObj == null || msgObj.isNull("content")) null else msgObj.optString("content").trim()
 
         // Empty assistant content on a 200: some OpenAI-compatible servers (notably a model set by hand
         // that the provider doesn't offer) return the real error INSIDE a 200 body rather than a 4xx, so
@@ -728,11 +844,11 @@ class AiCoach(
 
         // Local servers (notably Ollama) stop with finish_reason "length" at the context-window edge
         // and give NO error, keep the partial text and append the actionable notice so it isn't silent.
-        val truncated = firstChoice.optString("finish_reason").lowercase() == "length"
+        val truncated = firstChoice?.optString("finish_reason")?.lowercase() == "length"
         return if (truncated) content + TRUNCATION_NOTE else content
     }
 
-    private fun executeOpenAiCompatible(
+    private fun buildOpenAiCompatibleRequest(
         provider: AiProvider,
         url: String,
         model: String,
@@ -740,10 +856,12 @@ class AiCoach(
         key: String?,
         customAuthHeader: CustomAiAuthHeader,
         modernParams: Boolean,
-    ): Pair<Int, String> {
+        stream: Boolean,
+    ): Request {
         val body = JSONObject()
             .put("model", model)
             .put("messages", messages)
+        if (stream) body.put("stream", true)
         if (modernParams) {
             // #1074: same 4096 cap as the standard path below. This modern-params leg fronts REASONING
             // models, which count hidden thinking tokens against max_completion_tokens — so 900 starved
@@ -765,8 +883,29 @@ class AiCoach(
             AiProvider.CUSTOM -> applyCustomAuthHeader(builder, key, customAuthHeader)
             else -> if (!key.isNullOrBlank()) builder.addHeader("Authorization", "Bearer $key")
         }
-        return execute(builder.build())
+        return builder.build()
     }
+
+    private fun executeOpenAiCompatible(
+        provider: AiProvider,
+        url: String,
+        model: String,
+        messages: JSONArray,
+        key: String?,
+        customAuthHeader: CustomAiAuthHeader,
+        modernParams: Boolean,
+    ): Pair<Int, String> = execute(
+        buildOpenAiCompatibleRequest(
+            provider = provider,
+            url = url,
+            model = model,
+            messages = messages,
+            key = key,
+            customAuthHeader = customAuthHeader,
+            modernParams = modernParams,
+            stream = false,
+        )
+    )
 
     private fun applyCustomAuthHeader(
         builder: Request.Builder,
@@ -865,12 +1004,19 @@ class AiCoach(
         if (code !in 200..299) throw httpError(provider, code, text)
 
         val json = parse(text)
-        val content = json.optJSONArray("content")
-            ?.optJSONObject(0)
-            ?.optString("text")
-            ?.trim()
+        val blocks = json.optJSONArray("content")
+        val content = buildString {
+            if (blocks != null) {
+                for (i in 0 until blocks.length()) {
+                    val block = blocks.optJSONObject(i) ?: continue
+                    val blockType = block.optString("type", "")
+                    if (blockType.isNotEmpty() && blockType != "text") continue
+                    if (!block.isNull("text")) append(block.optString("text"))
+                }
+            }
+        }.trim()
 
-        if (content.isNullOrEmpty()) throw Exception(emptyReplyMessage(text))
+        if (content.isEmpty()) throw Exception(emptyReplyMessage(text))
         return content
     }
 
@@ -921,12 +1067,18 @@ class AiCoach(
         val (code, text) = execute(request)
         if (code !in 200..299) throw httpError(provider, code, text)
 
-        // A reply can span several parts (thinking models emit more than one); join them.
+        // A reply can span several parts (thinking models emit more than one); join non-thought text.
         val parts = parse(text)
             .optJSONArray("candidates")?.optJSONObject(0)
             ?.optJSONObject("content")?.optJSONArray("parts")
         val reply = buildString {
-            if (parts != null) for (i in 0 until parts.length()) append(parts.optJSONObject(i)?.optString("text").orEmpty())
+            if (parts != null) {
+                for (i in 0 until parts.length()) {
+                    val part = parts.optJSONObject(i) ?: continue
+                    if (part.optBoolean("thought", false) || part.isNull("text")) continue
+                    append(part.optString("text"))
+                }
+            }
         }.trim()
 
         if (reply.isEmpty()) throw Exception(emptyReplyMessage(text))
@@ -937,8 +1089,9 @@ class AiCoach(
     // K1: Streaming provider calls (SSE via OkHttp BufferedSource)
     // ---------------------------------------------------------------------------------------
 
-    /** Stream an OpenAI-compatible chat (OpenAI + Custom). Same body as [callOpenAiCompatible]'s
-     *  standard-params path, with `stream: true`. SSE parsed via [SseDeltas.openAiDelta]. */
+    /** Stream an OpenAI-compatible chat (OpenAI + Custom). Uses modern params (`max_completion_tokens`,
+     *  no `temperature`) upfront for GPT-5+/o-series models and retries once with the alternate shape
+     *  on a parameter-rejection HTTP 400. SSE parsed via [SseDeltas.openAiDelta]. */
     private fun callOpenAiCompatibleStream(
         provider: AiProvider,
         url: String,
@@ -953,21 +1106,37 @@ class AiCoach(
         messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
         for (m in history) messages.put(JSONObject().put("role", m.role).put("content", m.text))
 
-        val body = JSONObject()
-            .put("model", model)
-            .put("messages", messages)
-            .put("temperature", 0.6)
-            .put("max_tokens", 4096)
-            .put("stream", true)
-            .toString()
-
-        val builder = Request.Builder().url(url).addHeader("Content-Type", "application/json")
-            .post(body.toRequestBody(JSON))
-        when (provider) {
-            AiProvider.CUSTOM -> applyCustomAuthHeader(builder, key, customAuthHeader)
-            else -> if (!key.isNullOrBlank()) builder.addHeader("Authorization", "Bearer $key")
+        val preferModern = prefersModernOpenAiParams(model)
+        val firstReq = buildOpenAiCompatibleRequest(
+            provider = provider,
+            url = url,
+            model = model,
+            messages = messages,
+            key = key,
+            customAuthHeader = customAuthHeader,
+            modernParams = preferModern,
+            stream = true,
+        )
+        val retry400Body = executeStreamingOrReturn400Body(firstReq, provider, onDelta) { payload ->
+            SseDeltas.openAiDelta(payload)
         }
-        executeStreaming(builder.build(), provider, onDelta) { payload -> SseDeltas.openAiDelta(payload) }
+        if (retry400Body != null) {
+            if (shouldRetryOpenAiModernParams(retry400Body)) {
+                val retryReq = buildOpenAiCompatibleRequest(
+                    provider = provider,
+                    url = url,
+                    model = model,
+                    messages = messages,
+                    key = key,
+                    customAuthHeader = customAuthHeader,
+                    modernParams = !preferModern,
+                    stream = true,
+                )
+                executeStreaming(retryReq, provider, onDelta) { payload -> SseDeltas.openAiDelta(payload) }
+            } else {
+                throw httpError(provider, 400, retry400Body)
+            }
+        }
     }
 
     /** Stream an Anthropic chat. Same body as [callAnthropic], with `stream: true`. SSE parsed
@@ -1034,6 +1203,51 @@ class AiCoach(
             .build()
 
         executeStreaming(request, provider, onDelta) { payload -> SseDeltas.geminiDelta(payload) }
+    }
+
+    /** Variant of [executeStreaming] that returns the raw body on HTTP 400 (before any delta is
+     *  emitted) so OpenAI-compatible streaming callers can retry with modern/legacy params. */
+    private fun executeStreamingOrReturn400Body(
+        request: Request,
+        provider: AiProvider,
+        onDelta: (String) -> Unit,
+        extractDelta: (String) -> String?,
+    ): String? {
+        try {
+            http.newCall(request).execute().use { resp ->
+                if (resp.code == 400) {
+                    return resp.body?.string().orEmpty()
+                }
+                if (resp.code !in 200..299) {
+                    val body = resp.body?.string().orEmpty()
+                    throw httpError(provider, resp.code, body)
+                }
+                val source = resp.body?.source()
+                    ?: throw Exception("The provider returned an empty streaming response.")
+                while (!source.exhausted()) {
+                    val line = source.readUtf8Line() ?: break
+                    val payload = SseDeltas.dataPayload(fromLine = line) ?: continue
+                    val delta = extractDelta(payload) ?: continue
+                    onDelta(delta)
+                }
+                return null
+            }
+        } catch (e: java.net.UnknownHostException) {
+            throw Exception("No internet connection. The coach needs a connection to reach the provider.")
+        } catch (e: java.net.SocketTimeoutException) {
+            throw Exception("The request timed out. Please check your connection and try again.")
+        } catch (e: javax.net.ssl.SSLException) {
+            throw Exception("A secure connection to the provider could not be established.")
+        } catch (e: java.io.IOException) {
+            val msg = e.message.orEmpty()
+            if (msg.contains("Cleartext", ignoreCase = true) && msg.contains("not permitted", ignoreCase = true)) {
+                throw Exception(
+                    "Plain http:// is blocked for that host. Use localhost, 127.0.0.1, 10.0.2.2, " +
+                        "a .local hostname, or switch the server to https://."
+                )
+            }
+            throw Exception(msg.ifBlank { "A network error occurred while streaming the reply." })
+        }
     }
 
     /** Execute a streaming SSE request, reading the body line-by-line. For each `data:` payload
@@ -1129,14 +1343,39 @@ class AiCoach(
         return if (isKeyRejection(code)) AiKeyRejectedException(message) else Exception(message)
     }
 
-    /** Pull the provider's error message out of an error JSON body, if present. */
+    /** Pull the provider's error message out of an error JSON body (object or Gemini array), if present. */
     private fun extractApiErrorMessage(body: String): String? {
-        if (body.isBlank()) return null
+        val trimmed = body.trim()
+        if (trimmed.isEmpty()) return null
+        fun fromObject(obj: JSONObject): String? {
+            obj.optJSONObject("error")?.let { err ->
+                if (!err.isNull("message")) {
+                    val m = err.optString("message").trim()
+                    if (m.isNotEmpty()) return m
+                }
+            }
+            if (!obj.isNull("message")) {
+                val m = obj.optString("message").trim()
+                if (m.isNotEmpty()) return m
+            }
+            if (!obj.isNull("detail")) {
+                val d = obj.optString("detail").trim()
+                if (d.isNotEmpty()) return d
+            }
+            return null
+        }
         return runCatching {
-            val obj = JSONObject(body)
-            // Both providers wrap errors as {"error": {"message": "..."}} (OpenAI) or
-            // {"type":"error","error":{"message":"..."}} (Anthropic).
-            obj.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() }
+            if (trimmed.startsWith("[")) {
+                val arr = JSONArray(trimmed)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val msg = fromObject(obj)
+                    if (msg != null) return@runCatching msg
+                }
+                null
+            } else {
+                fromObject(JSONObject(trimmed))
+            }
         }.getOrNull()
     }
 
@@ -1296,6 +1535,20 @@ class AiCoach(
         }
 
         /**
+         * True for OpenAI GPT-5+/6+ and o-series reasoning models that expect `max_completion_tokens`
+         * and reject `max_tokens` or non-default `temperature`. Handles provider-prefixed gateway ids
+         * (e.g. `openai/gpt-5-mini`). Parity with Swift `openAIPrefersModernParams`.
+         */
+        internal fun prefersModernOpenAiParams(model: String): Boolean {
+            val base = model.trim().lowercase().substringAfterLast('/')
+            return base.startsWith("gpt-5") ||
+                base.startsWith("gpt-6") ||
+                base.startsWith("o1") ||
+                base.startsWith("o3") ||
+                base.startsWith("o4")
+        }
+
+        /**
          * True when [host] is local/private enough for Custom-provider plain HTTP: localhost,
          * loopback, RFC1918 private LAN, IPv4 link-local, or any *.local mDNS name. Anything else
          * is treated as requiring HTTPS. Pure; `internal` so it's unit-testable (#321/#187).
@@ -1386,8 +1639,8 @@ class AiCoach(
                 "provided, coach generally and invite them to enable data access. You are NOT a " +
                 "doctor - never diagnose; suggest a professional for genuine health concerns. " +
                 "Format replies in simple Markdown, chat-sized: short paragraphs, **bold** for key " +
-                "numbers, bullet or numbered lists for plans, and ### headings only when structure " +
-                "genuinely helps. No tables or code blocks."
+                "numbers, bullet or numbered lists for plans, ### headings only when structure " +
+                "genuinely helps, and a small table only for a week-ahead plan. No code blocks."
 
         /** Used in place of the metrics context when the user has not granted data access. */
         const val NO_CONSENT_NOTE =

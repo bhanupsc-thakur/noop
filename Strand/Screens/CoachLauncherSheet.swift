@@ -62,7 +62,7 @@ struct CoachLauncherSheet: View {
         // literal would be the only string in this card needing translation into ten locales. The whole
         // launcher reuses copy the Coach screen already ships.
 
-        ForEach(CoachPrompts.suggestions, id: \.self) { prompt in
+        ForEach(coach.suggestions, id: \.self) { prompt in
             Button { hand(off: prompt) } label: {
                 Text(prompt)
                     .font(StrandFont.caption)

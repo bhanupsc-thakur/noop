@@ -238,6 +238,88 @@ public struct PositionedTooltip: View {
     }
 }
 
+// MARK: - Touch scrub + tap-to-inspect (iOS parity with macOS hover, #2942)
+
+/// Scroll-safe touch-scrub modifier for iOS charts. A brief hold-and-drag (0.16 s) locks onto the
+/// chart for smooth continuous scrubbing with an engage haptic without hijacking vertical ScrollView
+/// panning, while a quick tap pins or toggles off the nearest datum. macOS pointer hover is unchanged.
+private struct NoopChartTouchScrubModifier: ViewModifier {
+    let enabled: Bool
+    let onChange: (CGPoint?) -> Void
+
+    #if os(iOS)
+    @State private var scrubEngaged = false
+    @State private var pinnedPoint: CGPoint? = nil
+    #endif
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content
+            .gesture(
+                SpatialTapGesture(coordinateSpace: .local)
+                    .onEnded { value in
+                        guard enabled else { return }
+                        var tx = Transaction()
+                        tx.disablesAnimations = true
+                        withTransaction(tx) {
+                            if let prev = pinnedPoint,
+                               hypot(prev.x - value.location.x, prev.y - value.location.y) < 18 {
+                                pinnedPoint = nil
+                                onChange(nil)
+                            } else {
+                                pinnedPoint = value.location
+                                StrandHaptic.selection.play()
+                                onChange(value.location)
+                            }
+                        }
+                    },
+                including: enabled ? .all : .none
+            )
+            .simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.16, maximumDistance: 10)
+                    .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .local))
+                    .onChanged { value in
+                        guard enabled, case .second(true, let drag) = value else { return }
+                        if !scrubEngaged {
+                            scrubEngaged = true
+                            StrandHaptic.selection.play()
+                        }
+                        if let drag {
+                            pinnedPoint = nil
+                            var tx = Transaction()
+                            tx.disablesAnimations = true
+                            withTransaction(tx) { onChange(drag.location) }
+                        }
+                    }
+                    .onEnded { _ in
+                        scrubEngaged = false
+                        pinnedPoint = nil
+                        var tx = Transaction()
+                        tx.disablesAnimations = true
+                        withTransaction(tx) { onChange(nil) }
+                    },
+                including: enabled ? .all : .none
+            )
+        #else
+        content
+        #endif
+    }
+}
+
+public extension View {
+    /// Attach scroll-safe iOS tap-to-inspect and hold-to-scrub updating a chart-local horizontal coordinate.
+    func noopChartTouchScrub(enabled: Bool = true, hoverX: Binding<CGFloat?>) -> some View {
+        modifier(NoopChartTouchScrubModifier(enabled: enabled) { point in
+            hoverX.wrappedValue = point?.x
+        })
+    }
+
+    /// Attach scroll-safe iOS tap-to-inspect and hold-to-scrub delivering the full chart-local point.
+    func noopChartTouchScrubLocation(enabled: Bool = true, onChange: @escaping (CGPoint?) -> Void) -> some View {
+        modifier(NoopChartTouchScrubModifier(enabled: enabled, onChange: onChange))
+    }
+}
+
 #if DEBUG
 #Preview("ChartTooltip") {
     VStack(spacing: 24) {

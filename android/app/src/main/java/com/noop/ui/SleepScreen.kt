@@ -13,10 +13,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -66,6 +70,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -76,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.noop.analytics.AnalyticsEngine
 import com.noop.analytics.CircadianEngine
+import com.noop.analytics.DailyBriefEngine
 import com.noop.analytics.HypnogramCoverage
 import com.noop.analytics.ScoreConfidence
 import com.noop.analytics.SleepEditGuard
@@ -248,7 +254,8 @@ fun SleepScreen(
     // `sleeps` in place WITHOUT touching `days`, so it must not reset the browse — keeping the
     // user on the night they just edited. (#160)
     var nightOffset by remember { mutableIntStateOf(0) }
-    LaunchedEffect(days, vm.activeStrapId) {
+    val sleepRefreshSeq by vm.sleepRefreshSeq.collectAsStateWithLifecycle()
+    LaunchedEffect(days, vm.activeStrapId, sleepRefreshSeq) {
         loadedSleepDays = null
         val strap = vm.activeStrapId
         val loaded = runCatching {
@@ -276,8 +283,9 @@ fun SleepScreen(
                 .sortedBy { it.effectiveStartTs }
         }.getOrDefault(emptyList())
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        val loadedDaysCount = loaded.groupBy { localDayString(it.endTs) }.size
         sleeps = loaded
-        nightOffset = 0
+        nightOffset = nightOffset.coerceIn(0, (loadedDaysCount - 1).coerceAtLeast(0))
         loadedSleepDays = days
         loadedSleepStrap = strap
     }
@@ -429,9 +437,13 @@ fun SleepScreen(
             sheetState = sheetState,
             containerColor = Palette.surfaceRaised,
             contentColor = Palette.textPrimary,
+            windowInsets = WindowInsets(0),
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(Metrics.space24),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(Metrics.space24),
                 verticalArrangement = Arrangement.spacedBy(Metrics.space16),
             ) {
                 Text(uiString(R.string.l10n_sleep_screen_good_morning_33e88869), style = NoopType.title2, color = Palette.textPrimary)
@@ -492,6 +504,7 @@ fun SleepScreen(
             sheetState = metricSheetState,
             containerColor = Palette.surfaceRaised,
             contentColor = Palette.textPrimary,
+            windowInsets = WindowInsets(0),
         ) {
             SleepMetricDetailSheetContent(
                 vm = vm,
@@ -724,6 +737,28 @@ fun SleepScreen(
                 )
             }
             item { SleepAlarmsEntry(onOpenAlarms) }
+            if (days.isNotEmpty()) {
+                item {
+                    val planCtx = LocalContext.current
+                    val sleepBrief = remember(days) {
+                        val appCtx = planCtx.applicationContext
+                        val age = runCatching { ProfileStore.from(appCtx).age }.getOrNull()
+                        val wakeMinutes = runCatching { com.noop.alarm.SmartAlarmStore.from(appCtx).targetMinutes }
+                            .getOrDefault(com.noop.analytics.SleepPlannerEngine.defaultWakeMinuteOfDay)
+                        val windDownLead = runCatching { com.noop.alarm.WindDownStore.from(appCtx).leadMinutes }
+                            .getOrDefault(com.noop.analytics.SleepPlannerEngine.defaultWindDownLeadMinutes)
+                        DailyBriefEngine.build(
+                            DailyBriefEngine.Inputs(
+                                days = days,
+                                profileAge = age,
+                                targetWakeMinuteOfDay = wakeMinutes,
+                                windDownLeadMinutes = windDownLead,
+                            ),
+                        )
+                    }
+                    SleepPlanCompactCard(plan = sleepBrief.sleepPlan)
+                }
+            }
             // #sleep-layout: a compact "Arrange" affordance (the same Tune entry Today uses) opens the
             // reorder / show-hide sheet. Pinned just above the arrangeable cards.
             item {
@@ -826,7 +861,12 @@ fun SleepScreen(
                         // fragment) left the fragments defining the displayed bedtime and wake exactly
                         // where they were, so a corrected night looked unchanged. ONE plan drives both the
                         // optimistic copy and the durable write, so they cannot disagree.
-                        val group = night?.heroGroup.orEmpty().ifEmpty { listOf(s) }
+                        val heroGroup = night?.heroGroup.orEmpty()
+                        val group = if (heroGroup.any { it.deviceId == s.deviceId && it.startTs == s.startTs }) {
+                            heroGroup
+                        } else {
+                            listOf(s)
+                        }
                         val plan = SleepGroupEdit.plan(group, safeStart, safeEnd)
                         if (plan.clipped.isNotEmpty()) {
                             val edited = plan.clipped.associateBy { it.deviceId to it.startTs }
@@ -841,7 +881,7 @@ fun SleepScreen(
                             if (plan.dropped.isNotEmpty()) {
                                 sleepUndo = SleepUndoState(plan.dropped, fromEdit = true)
                             }
-                            scope.launch { vm.updateSleepGroupTimes(group, safeStart, safeEnd) }
+                            vm.commitSleepGroupEdit(group, safeStart, safeEnd)
                         }
                     } else {
                         // The clamp refused a future/inverted window. Never drop an edit silently (the nap
@@ -862,8 +902,8 @@ fun SleepScreen(
                     // everything undo needs to restore it into the original namespace.
                     sleeps = sleeps.filterNot { it.deviceId == s.deviceId && it.startTs == s.startTs }
                     sleepUndo = SleepUndoState(listOf(s), fromEdit = false)
+                    vm.commitDeleteSleepSession(s)
                     scope.launch {
-                        vm.deleteSleepSession(s)
                         dismissedSleeps = runCatching {
                             vm.repo.dismissedSleepsUnion(vm.activeStrapId)
                         }.getOrDefault(dismissedSleeps)
@@ -1464,6 +1504,7 @@ private fun Hero(
                             onsetTs = windowOnsetTs ?: session?.effectiveStartTs,
                             wakeTs = windowWakeTs ?: session?.endTs,
                             motionEpochs = motionEpochs,
+                            nightHr = nightHr,
                         )
                     }
                 }
@@ -1493,6 +1534,7 @@ private fun Hero(
                                 },
                             color = Palette.metricRose,
                             fill = false,
+                            selectionEnabled = true,
                             timestamps = nightHr.map { it.bucket },
                             formatValue = { "${Math.round(it)} bpm" },
                         )
@@ -2094,6 +2136,7 @@ internal fun StageTimeline(
     onsetTs: Long?,
     wakeTs: Long?,
     motionEpochs: List<Double>,
+    nightHr: List<HrBucket> = emptyList(),
 ) {
     // Night span: the session window when we have one (the clock axis uses the same span), else
     // the segments' own summed minutes — the fractions are identical either way.
@@ -2108,8 +2151,29 @@ internal fun StageTimeline(
     }
     // Tap-to-highlight; keyed on the night's segments so navigating nights clears the selection.
     var selectedStage by remember(realSegments) { mutableStateOf<String?>(null) }
+    // Shared normalized scrub fraction (0..1) synchronizing the sleeping HR curve and all 4 stage rows.
+    var scrubFraction by remember(realSegments) { mutableStateOf<Float?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(Metrics.space8)) {
+        if (nightHr.size >= 2) {
+            LineChart(
+                values = nightHr.map { it.avgBpm },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Metrics.stageRowPadH)
+                    .height(Metrics.compactChartHeight)
+                    .semantics {
+                        contentDescription = uiString(R.string.l10n_sleep_screen_sleep_heart_rate_chart_8ec47ae1)
+                    },
+                color = Palette.restColor,
+                fill = false,
+                selectionEnabled = true,
+                timestamps = nightHr.map { it.bucket },
+                formatValue = { "${Math.round(it)} bpm" },
+                externalScrubFraction = scrubFraction,
+                onScrubFractionChange = { scrubFraction = it },
+            )
+        }
         listOf(
             Triple("Awake", s.awake, Palette.sleepAwake),
             Triple("REM", s.rem, Palette.sleepREM),
@@ -2124,6 +2188,8 @@ internal fun StageTimeline(
                 spans = stageRowSpans(intervals, label, spanSec),
                 selected = selectedStage == label,
                 dimmed = selectedStage != null && selectedStage != label,
+                scrubFraction = scrubFraction,
+                onScrubFractionChange = { scrubFraction = it },
                 onTap = { selectedStage = if (selectedStage == label) null else label },
             )
         }
@@ -2162,6 +2228,8 @@ private fun StageTimelineRow(
     spans: List<Pair<Float, Float>>,
     selected: Boolean,
     dimmed: Boolean,
+    scrubFraction: Float? = null,
+    onScrubFractionChange: ((Float?) -> Unit)? = null,
     onTap: () -> Unit,
 ) {
     val segColor = if (dimmed) Palette.textTertiary.copy(alpha = 0.55f) else color
@@ -2197,7 +2265,12 @@ private fun StageTimelineRow(
                 maxLines = 1,
             )
         }
-        StageRowTrack(spans = spans, color = segColor)
+        StageRowTrack(
+            spans = spans,
+            color = segColor,
+            scrubFraction = scrubFraction,
+            onScrubFractionChange = onScrubFractionChange,
+        )
     }
 }
 
@@ -2209,8 +2282,30 @@ private fun StageTimelineRow(
  * (same #36 lesson as HypnogramWithAxis).
  */
 @Composable
-private fun StageRowTrack(spans: List<Pair<Float, Float>>, color: Color) {
-    Canvas(modifier = Modifier.fillMaxWidth().height(Metrics.stageRowTrackHeight)) {
+private fun StageRowTrack(
+    spans: List<Pair<Float, Float>>,
+    color: Color,
+    scrubFraction: Float? = null,
+    onScrubFractionChange: ((Float?) -> Unit)? = null,
+) {
+    val dragMod = if (onScrubFractionChange != null) {
+        Modifier.pointerInput(onScrubFractionChange) {
+            detectHorizontalDragGestures(
+                onDragStart = { start ->
+                    if (size.width > 0) onScrubFractionChange((start.x / size.width).coerceIn(0f, 1f))
+                },
+                onHorizontalDrag = { change, _ ->
+                    if (size.width > 0) {
+                        onScrubFractionChange((change.position.x / size.width).coerceIn(0f, 1f))
+                        change.consume()
+                    }
+                },
+            )
+        }
+    } else {
+        Modifier
+    }
+    Canvas(modifier = Modifier.fillMaxWidth().height(Metrics.stageRowTrackHeight).then(dragMod)) {
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
@@ -2242,6 +2337,16 @@ private fun StageRowTrack(spans: List<Pair<Float, Float>>, color: Color) {
                 topLeft = Offset(x0, 0f),
                 size = Size(segW, h),
                 cornerRadius = segRadius,
+            )
+        }
+
+        if (scrubFraction != null) {
+            val sx = (w * scrubFraction).coerceIn(0f, w)
+            drawLine(
+                color = Palette.textPrimary.copy(alpha = 0.85f),
+                start = Offset(sx, 0f),
+                end = Offset(sx, h),
+                strokeWidth = 2f,
             )
         }
     }

@@ -1942,6 +1942,12 @@ struct TodayView: View {
         switch section {
         case .hero:
             classicHeroSection
+            NutritionTodaySection(
+                selectedDayKey: selectedDayKey,
+                preloadedWorkouts: workouts,
+                showOpenFullLogLink: true,
+                respectShowOnTodayToggle: true
+            )
         case .liveSession:
             if liveSessionsBeta { liveSessionStartSection }
         case .synthesis:
@@ -3618,6 +3624,7 @@ struct TodayView: View {
                         valueRange: hrRange(v),
                         xRange: hrAxis,
                         height: NoopMetrics.chartHeight,
+                        touchScrub: true,
                         // #829 - pinch/drag zoom over the loaded day. The bound window narrows the visible
                         // x-domain only (no DB re-read); zoomBounds clamps it to the loaded day and keeps the
                         // points at full resolution while zoomed.

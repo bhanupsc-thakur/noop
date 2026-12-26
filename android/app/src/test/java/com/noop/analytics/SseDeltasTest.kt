@@ -288,4 +288,13 @@ class SseDeltasTest {
         assertEquals("{\"hello\":1}", SseDeltas.dataPayload("data: {\"hello\":1}\r"))
     }
 
+    @Test fun openAiNullContentReturnsNull() {
+        val payload = """{"choices":[{"index":0,"delta":{"content":null}}]}"""
+        assertNull(SseDeltas.openAiDelta(payload))
+    }
+
+    @Test fun geminiSkipsThoughtParts() {
+        val payload = """{"candidates":[{"content":{"parts":[{"text":"internal thinking","thought":true},{"text":"Visible answer"}]}}]}"""
+        assertEquals("Visible answer", SseDeltas.geminiDelta(payload))
+    }
 }

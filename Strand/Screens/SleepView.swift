@@ -122,6 +122,10 @@ struct SleepView: View {
     /// the stage rows. Loaded once per night via `.task(id:)` on the stage card. (ryanAtriumAi #988)
     @State private var nightHR: [HRBucket] = []
 
+    /// Synchronized normalized scrub position (0...1) shared across SleepHRChart and all four
+    /// stageTimelineRow tracks so dragging any track aligns the crosshair across every lane.
+    @State private var stageScrubFraction: CGFloat? = nil
+
     /// The transient UNDO banner shown after a suppressing delete (#65). Non-nil for ~7 seconds: carries
     /// the snapshot needed to restore the deleted night into its ORIGINAL namespace and the window text
     /// for the message. A user-created/edited delete writes no tombstone but still offers undo (restore).
@@ -183,6 +187,14 @@ struct SleepView: View {
                             .padding(.top, -24)
                             .staggeredAppear(index: 0)
                         alarmsEntry
+                        if !repo.days.isEmpty {
+                            let sleepBrief = DailyBriefEngine.build(.init(
+                                days: repo.days,
+                                targetWakeMinuteOfDay: WindDownNudge.wakeMinutes,
+                                windDownLeadMinutes: WindDownNudge.leadMinutes
+                            ))
+                            SleepPlanCompactCard(plan: sleepBrief.sleepPlan)
+                        }
                         // #sleep-layout: the analytical cards render in the user's saved order minus the
                         // hidden set, below the pinned Rest hero. Reordered via the Arrange sheet.
                         ForEach(Array(sleepVisibleSections.enumerated()), id: \.element) { idx, section in
@@ -206,11 +218,13 @@ struct SleepView: View {
                 // point at a different session. Snap back to last night. (#160)
                 nightOffset = 0
                 navNight = nil
+                stageScrubFraction = nil
             }
             // The navigated night is decoded once per ◀/▶ press, never per body pass —
             // `decodedNight` JSON-decodes and body re-evaluates at 1Hz while HR streams. (#160)
             .onChangeCompat(of: nightOffset) { newOffset in
                 navNight = newOffset == 0 ? nil : decodedNight(at: newOffset)
+                stageScrubFraction = nil
                 resetResultNotice()
                 observeResultChange()
             }
@@ -245,14 +259,16 @@ struct SleepView: View {
                 // already-resolved group's entries — this just pre-fetches them all so the model build is sync.
                 let motions = await repo.sessionMotions(sessions: sessions)
                 guard !Task.isCancelled, refresh == repo.refreshSeq else { return }
+                let previousOffset = nightOffset
                 allSessions = sessions
                 habitualMidsleepSec = habitual
                 motionByStart = motions
-                nightOffset = 0
-                navNight = nil
                 modelKey = dataKey
                 navDaysCache = SleepModel.navDays(navSessions: navSessions)
                 model = buildModel()
+                let clampedOffset = min(previousOffset, max(0, navDaysCache.count - 1))
+                nightOffset = clampedOffset
+                navNight = clampedOffset == 0 ? nil : decodedNight(at: clampedOffset)
                 loadedSleepRefresh = refresh
                 observeResultChange()
             }
@@ -270,10 +286,23 @@ struct SleepView: View {
                     await repo.editSleepTimes(detectedStartTs: edit.detectedStartTs, oldEndTs: edit.wakeTs,
                                               storedStagesJSON: edit.stagesJSON,
                                               newStartTs: newBedTs, newEndTs: newWakeTs)
-                    // Re-score the day so the dashboard aggregates (Rest / recovery) honor the corrected
-                    // sleep window, not just the Sleep tab's session view; then refresh the read cache.
-                    await intelligence.analyzeRecent()
-                    await repo.refresh()
+                    // Immediately reload SleepView's session cache so the edited bedtime/wake and chart
+                    // update the moment Save dismisses, without waiting for the full 21-day rescore (#2943).
+                    let freshSessions = await repo.allSleepSessions()
+                    let freshMotions = await repo.sessionMotions(sessions: freshSessions)
+                    allSessions = freshSessions
+                    motionByStart = freshMotions
+                    modelKey = dataKey
+                    navDaysCache = SleepModel.navDays(navSessions: navSessions)
+                    model = buildModel()
+                    let clampedOffset = min(nightOffset, max(0, navDaysCache.count - 1))
+                    nightOffset = clampedOffset
+                    navNight = clampedOffset == 0 ? nil : decodedNight(at: clampedOffset)
+                    // Re-score recent days in the background so dashboard aggregates honor the edit.
+                    Task { @MainActor in
+                        await intelligence.analyzeRecent()
+                        await repo.refresh()
+                    }
                 }, onDelete: {
                     // Delete = the edit path minus the re-insert: drop this session so every metric
                     // recomputes immediately as if the night were never recorded, durably tombstoned so a
@@ -1471,7 +1500,8 @@ struct SleepView: View {
             // WHOOP's sleeping heart-rate chart above the rows: thin HR trace across the night.
             // Selecting a stage tints the trace + washes the chart columns during that stage.
             SleepHRChart(nightHR: nightHR, intervals: smoothed, origin: origin, span: span, night: night,
-                         selectedStage: selectedStage, timeFormatter: Self.stageAxisFormatter)
+                         selectedStage: selectedStage, timeFormatter: Self.stageAxisFormatter,
+                         externalScrubFraction: $stageScrubFraction)
                 .frame(height: 124)
                 .padding(.horizontal, 10)
                 .padding(.bottom, 2)
@@ -1652,8 +1682,33 @@ struct SleepView: View {
                             .frame(width: w, height: geo.size.height)
                             .offset(x: x0)
                     }
+                    if let frac = stageScrubFraction {
+                        CrosshairRule(x: frac * geo.size.width, height: geo.size.height, color: StrandPalette.textPrimary.opacity(0.85))
+                    }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .contentShape(Rectangle())
+                .noopChartTouchScrubLocation(enabled: true) { location in
+                    if let loc = location, geo.size.width > 0 {
+                        stageScrubFraction = min(max(loc.x / geo.size.width, 0), 1)
+                    } else {
+                        stageScrubFraction = nil
+                    }
+                }
+                .onContinuousHover(coordinateSpace: .local) { phase in
+                    var tx = Transaction()
+                    tx.disablesAnimations = true
+                    withTransaction(tx) {
+                        switch phase {
+                        case .active(let location):
+                            if geo.size.width > 0 {
+                                stageScrubFraction = min(max(location.x / geo.size.width, 0), 1)
+                            }
+                        case .ended:
+                            stageScrubFraction = nil
+                        }
+                    }
+                }
             }
             .frame(height: 20)
         }

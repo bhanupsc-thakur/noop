@@ -13,23 +13,17 @@ struct OpenAIClient: AIProviderClient {
         var wire: [[String: Any]] = [["role": "system", "content": systemPrompt]]
         for m in messages { wire.append(["role": m.role.rawValue, "content": m.content]) }
 
-        // Standard params first (gpt-4 family). Newer/reasoning models reject `temperature` and want
-        // `max_completion_tokens`; if the provider 400s about either, retry with the modern shape.
+        let preferModern = openAIPrefersModernParams(model: model)
         do {
-            return try await chat(key: key, model: model, wire: wire, modernParams: false, session: session)
-        } catch let AICoachError.server(code, detail) where code == 400 {
-            let d = detail.lowercased()
-            if d.contains("max_completion_tokens") || d.contains("max_tokens")
-                || d.contains("temperature") || d.contains("unsupported") {
-                return try await chat(key: key, model: model, wire: wire, modernParams: true, session: session)
-            }
-            throw AICoachError.server(code, detail)
+            return try await chat(key: key, model: model, wire: wire, modernParams: preferModern, session: session)
+        } catch let AICoachError.server(code, detail) where code == 400 && shouldRetryOpenAIModernParams(detail: detail) {
+            return try await chat(key: key, model: model, wire: wire, modernParams: !preferModern, session: session)
         }
     }
 
-    /// K1: Stream via `stream: true`. Same body as `send`, with `stream: true` added. SSE parsing
-    /// via `SseDeltas.openAiDelta`. The modern-params retry on 400 is NOT streamed (rare path;
-    /// falls back to `send`'s retry). Byte-parity pin in `SseDeltasTests.openAiReassembleMatchesFullReply`.
+    /// K1: Stream via `stream: true`. Uses modern params (`max_completion_tokens`, no `temperature`)
+    /// upfront for GPT-5+/o-series models and retries once with the alternate parameter shape on a
+    /// parameter-rejection HTTP 400. Byte-parity pin in `SseDeltasTests.openAiReassembleMatchesFullReply`.
     func stream(
         key: String,
         model: String,
@@ -41,20 +35,11 @@ struct OpenAIClient: AIProviderClient {
         var wire: [[String: Any]] = [["role": "system", "content": systemPrompt]]
         for m in messages { wire.append(["role": m.role.rawValue, "content": m.content]) }
 
-        var body: [String: Any] = ["model": model, "messages": wire, "stream": true]
-        body["temperature"] = 0.6
-        body["max_tokens"] = 4096
-
-        var req = URLRequest(url: AIProvider.openAI.endpoint)
-        req.httpMethod = "POST"
-        req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        try await performStreamingRequest(req, session: session) { payload in
-            if let delta = SseDeltas.openAiDelta(payload) {
-                onDelta(delta)
-            }
+        let preferModern = openAIPrefersModernParams(model: model)
+        do {
+            try await streamChat(key: key, model: model, wire: wire, modernParams: preferModern, session: session, onDelta: onDelta)
+        } catch let AICoachError.server(code, detail) where code == 400 && shouldRetryOpenAIModernParams(detail: detail) {
+            try await streamChat(key: key, model: model, wire: wire, modernParams: !preferModern, session: session, onDelta: onDelta)
         }
     }
 
@@ -77,15 +62,15 @@ struct OpenAIClient: AIProviderClient {
 
     // MARK: Private
 
-    /// `modernParams`: use `max_completion_tokens`, drop `temperature` — required by reasoning models.
-    private func chat(
+    private func buildRequest(
         key: String,
         model: String,
         wire: [[String: Any]],
         modernParams: Bool,
-        session: URLSession
-    ) async throws -> String {
+        stream: Bool
+    ) throws -> URLRequest {
         var body: [String: Any] = ["model": model, "messages": wire]
+        if stream { body["stream"] = true }
         // #1074: 900 truncated detailed coaching replies mid-sentence; 4096 lets a full multi-section
         // reply complete (a cap, not a target — the system prompt keeps it short). Matches Gemini + Android.
         if modernParams {
@@ -100,7 +85,34 @@ struct OpenAIClient: AIProviderClient {
         req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return req
+    }
 
+    private func streamChat(
+        key: String,
+        model: String,
+        wire: [[String: Any]],
+        modernParams: Bool,
+        session: URLSession,
+        onDelta: (String) -> Void
+    ) async throws {
+        let req = try buildRequest(key: key, model: model, wire: wire, modernParams: modernParams, stream: true)
+        try await performStreamingRequest(req, session: session) { payload in
+            if let delta = SseDeltas.openAiDelta(payload) {
+                onDelta(delta)
+            }
+        }
+    }
+
+    /// `modernParams`: use `max_completion_tokens`, drop `temperature` — required by reasoning models.
+    private func chat(
+        key: String,
+        model: String,
+        wire: [[String: Any]],
+        modernParams: Bool,
+        session: URLSession
+    ) async throws -> String {
+        let req = try buildRequest(key: key, model: model, wire: wire, modernParams: modernParams, stream: false)
         let json = try await performRequest(req, session: session)
         guard let choices = json["choices"] as? [[String: Any]],
               let first = choices.first,
@@ -108,6 +120,9 @@ struct OpenAIClient: AIProviderClient {
               let content = (message["content"] as? String)?
                   .trimmingCharacters(in: .whitespacesAndNewlines), !content.isEmpty else {
             throw emptyReplyError(json)   // #1074: surface the provider's real error if the 200 body has one
+        }
+        if (first["finish_reason"] as? String)?.lowercased() == "length" {
+            return content + CustomClient.truncationNote
         }
         return content
     }

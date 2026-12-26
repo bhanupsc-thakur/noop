@@ -616,6 +616,13 @@ class FrameIntegrityTest {
     }
 
     @Test
+    fun dataRangeSeam_nonCommandResponseFrameWithMatchingByteIsRejected() {
+        val nonCmd = dataRangeReply(1_750_000_000L, 1_780_000_000L)
+        nonCmd[4] = PacketType.EVENT.rawValue.toByte()
+        assertFalse(DataRange.acceptsReply(nonCmd, 6, CommandNumber.GET_DATA_RANGE.rawValue) { true })
+    }
+
+    @Test
     fun rejectedRecordArchive_losesNothingItUsedToKeep() {
         // Every real record fixture: still decodable, so still not archived — the archive grew only
         // by frames that used to be silently dropped.

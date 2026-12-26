@@ -3612,6 +3612,9 @@ class WhoopBleClient(
     /** Newest unix the strap reports having (from GET_DATA_RANGE); refreshed each connect. */
     @Volatile
     private var strapNewestTs: Long? = null
+    /** Oldest unix the strap reports having (from GET_DATA_RANGE); re-seeded into Backfiller per offload. */
+    @Volatile
+    private var strapOldestTs: Long? = null
     /** Wall-clock (unix s) captured at the SAME instant [strapNewestTs] was read from a GET_DATA_RANGE
      *  reply. The backfiller clock correlation must pair the strap's device time with the wall time of
      *  that same reading — pairing it with a later `now` inflates the offset by all the elapsed wall time
@@ -3652,6 +3655,13 @@ class WhoopBleClient(
     @Volatile private var lastBackfillAtMs: Long? = null
 
     private val backfillTimeoutRunnable = Runnable { onBackfillTimeout() }
+    private val dataRangeGateRunnable = Runnable {
+        if (backfilling && !historicalKickSent) {
+            log("Backfill: GET_DATA_RANGE unanswered — requesting history anyway (fail-open)")
+            sendHistoricalKick()
+        }
+    }
+    private val whoop5HistoryRetryRunnable = Runnable { requestSync(BackfillTrigger.AUTO_CONTINUE) }
 
     /** Live-stream keep-alive (port of BLEManager.keepAliveTimer): re-arms realtime, polls battery,
      *  and bounces a stalled link. Handler-posted on every connect handshake; cancelled in reset(). */
@@ -8326,7 +8336,10 @@ class WhoopBleClient(
                     // exposure there is a diagnostic asserting something the strap never said: a real
                     // violation of "a diagnostic may only assert what it can attribute", but a reading,
                     // not a data path. Hardening them is a scope decision, not this change's.
-                    if (frame.size > cmdOff && (frame[cmdOff].toInt() and 0xFF) == CommandNumber.GET_DATA_RANGE.rawValue) {
+                    if (cmdOff >= 2 && frame.size > cmdOff &&
+                        (frame[cmdOff - 2].toInt() and 0xFF) == com.noop.protocol.PacketType.COMMAND_RESPONSE.rawValue &&
+                        (frame[cmdOff].toInt() and 0xFF) == CommandNumber.GET_DATA_RANGE.rawValue
+                    ) {
                         // #451: dump raw GET_DATA_RANGE response bytes unconditionally (even if decode returns
                         // null) so a stale/wrong-epoch "newest" can be told apart from a frame-alignment bug in
                         // dataRangeNewestUnix straight from a normal strap-log export. Mirrors the Swift line.
@@ -8417,6 +8430,7 @@ class WhoopBleClient(
                             // deep oldest-first drain must cover before recent nights land (#364). Mirrors Swift.
                             val oldestUnix = dataRangeOldestUnix(frame)
                             if (oldestUnix != null && oldestUnix < it) {
+                                strapOldestTs = oldestUnix
                                 backfiller.sessionOldestUnix = oldestUnix   // #547: closes the session window
                                 val spanDays = (it - oldestUnix) / 86_400L
                                 log("Strap banked history span: ${fmt.format(java.util.Date(oldestUnix * 1000L))} → newest " +
@@ -9560,7 +9574,9 @@ class WhoopBleClient(
                 svc.getCharacteristic(EVENT_NOTIFY_CHAR)?.let { cccdQueue.add(it) }
                 svc.getCharacteristic(DATA_NOTIFY_CHAR)?.let { cccdQueue.add(it) }
             }
-            DeviceFamily.WHOOP5 -> { /* 5/MG live HR rides the standard profile, re-subscribed below */ }
+            DeviceFamily.WHOOP5 -> g.getService(WHOOP5_SERVICE)?.let { svc ->
+                for (u in WHOOP5_NOTIFY_CHARS) svc.getCharacteristic(u)?.let { cccdQueue.add(it) }
+            }
         }
         g.getService(HEART_RATE_SERVICE)?.getCharacteristic(HEART_RATE_CHAR)?.let { cccdQueue.add(it) }
         g.getService(BATTERY_SERVICE)?.getCharacteristic(BATTERY_CHAR)?.let { cccdQueue.add(it) }
@@ -10936,7 +10952,12 @@ class WhoopBleClient(
         // #42/#364: consecutiveAutoContinues > 0 means this offload is re-kicked after an EARLIER session
         // in the same burst banked rows — tell the backfiller so its no-cursor END reads as "caught up",
         // not "no banked history / charge to 100%". A fresh offload (count 0) keeps the honest guidance.
-        backfiller.begin(connectedFamily, continuedAfterRows = consecutiveAutoContinues > 0)   // family drives the +4 puffin offset for 5/MG (#78)
+        backfiller.begin(
+            connectedFamily,
+            continuedAfterRows = consecutiveAutoContinues > 0,
+            sessionOldestUnix = strapOldestTs,
+            sessionNewestUnix = strapNewestTs,
+        )   // family drives the +4 puffin offset for 5/MG (#78)
         backfilling = true
         lastBackfillAtMs = System.currentTimeMillis()   // the BackfillPolicy floor is measured from the last KICK
         ackedChunksThisSession = 0
@@ -10947,6 +10968,8 @@ class WhoopBleClient(
         // reusing lastBackfillAtMs, which is the BackfillPolicy floor and measures from the last KICK.
         backfillStartedAtMs = System.currentTimeMillis()
         historicalKickSent = false
+        handler.removeCallbacks(dataRangeGateRunnable)
+        handler.removeCallbacks(whoop5HistoryRetryRunnable)
         _state.update { it.copy(backfilling = true, syncChunksThisSession = 0) }
         refreshConnectionPriority()   // #477: escalate to HIGH for the offload burst (faster sync). No-op unless enabled.
         applyPreferredPhy()           // #533: prefer LE 2M for the burst (halves air-time). No-op unless enabled.
@@ -10971,12 +10994,7 @@ class WhoopBleClient(
             // the transfer anyway — the gate can delay the kick but never block it. WHOOP4 keeps its
             // proven blind-fire path untouched.
             send(CommandNumber.GET_DATA_RANGE, byteArrayOf(), withResponse = true)
-            handler.postDelayed({
-                if (backfilling && !historicalKickSent) {
-                    log("Backfill: GET_DATA_RANGE unanswered — requesting history anyway (fail-open)")
-                    sendHistoricalKick()
-                }
-            }, DATA_RANGE_GATE_MS)
+            handler.postDelayed(dataRangeGateRunnable, DATA_RANGE_GATE_MS)
         } else {
             sendHistoricalKick()
         }
@@ -10988,6 +11006,7 @@ class WhoopBleClient(
     private fun sendHistoricalKick() {
         if (historicalKickSent) return
         historicalKickSent = true
+        handler.removeCallbacks(dataRangeGateRunnable)
         send(CommandNumber.SEND_HISTORICAL_DATA, byteArrayOf(0), withResponse = true)
     }
 
@@ -11008,6 +11027,7 @@ class WhoopBleClient(
         val s = _state.value
         if (!canRequestSync(s.connected, s.bonded, backfilling)) return
         val clockUntrusted = isFutureDatedNewest(strapNewestTs, System.currentTimeMillis() / 1000L)
+        val effectiveEmptyStreak = maxOf(emptySyncTracker.consecutiveEmptySyncs, consecutiveEmptyOffloads)
         if (!BackfillPolicy.shouldRun(
                 trigger = trigger,
                 nowSeconds = System.currentTimeMillis() / 1000.0,
@@ -11015,7 +11035,7 @@ class WhoopBleClient(
                 // #battery: back off on EITHER a console-only streak (clock-lost, [emptySyncTracker]) OR a
                 // plain empty-offload streak incl. idle-timeout stalls ([consecutiveEmptyOffloads]); the
                 // latter is what stops the 15-min radio poll spinning on a caught-up strap.
-                emptyStreak = maxOf(emptySyncTracker.consecutiveEmptySyncs, consecutiveEmptyOffloads),
+                emptyStreak = effectiveEmptyStreak,
                 clockUntrusted = clockUntrusted,
             )
         ) {
@@ -11031,11 +11051,14 @@ class WhoopBleClient(
                     // FOREGROUND use the flat event floor. Naming either on those triggers reads as a
                     // cause, which is how this line misled a reader of a real capture.
                     (if (streakGatesThisTrigger)
-                        " (empty streak ${emptySyncTracker.consecutiveEmptySyncs}" +
+                        " (empty streak $effectiveEmptyStreak" +
                             "${if (clockUntrusted) ", clock future-dated" else ""})"
                     else ""),
             )
             return
+        }
+        if (trigger != BackfillTrigger.AUTO_CONTINUE) {
+            whoop5HistoryAttempts = 0
         }
         beginBackfill()
     }
@@ -11137,11 +11160,13 @@ class WhoopBleClient(
             backfilling = false
             _state.update { it.copy(backfilling = false, syncChunksThisSession = 0) }
             handler.removeCallbacks(backfillTimeoutRunnable)
+            handler.removeCallbacks(dataRangeGateRunnable)
             backfillDrain.clear()
             log("Backfill: no history frames arrived — retrying request (attempt ${whoop5HistoryAttempts + 1})")
             // Bounded mid-attempt retry (whoop5HistoryAttempts < 2): AUTO_CONTINUE so the 90s event floor
             // can't suppress it — it's continuing THIS connect's offload, not a fresh periodic kick.
-            handler.postDelayed({ requestSync(BackfillTrigger.AUTO_CONTINUE) }, WHOOP5_HISTORY_RETRY_DELAY_MS)
+            handler.removeCallbacks(whoop5HistoryRetryRunnable)
+            handler.postDelayed(whoop5HistoryRetryRunnable, WHOOP5_HISTORY_RETRY_DELAY_MS)
             return
         }
         backfiller.timeoutFired()
@@ -11297,7 +11322,9 @@ class WhoopBleClient(
         // key reported one strap's sync on another's screen — a 5/MG with zero banked rows reading
         // "Last sync: 4d ago" from its paired 4.0, which is what sent this whole investigation after a
         // regression that never existed.
-        if (reason == "HISTORY_COMPLETE") NoopPrefs.setLastSyncAtFor(context, lastDeviceAddress, nowSec)
+        if (reason == "HISTORY_COMPLETE" || (reason == "timeout" && persistedSensorRows)) {
+            NoopPrefs.setLastSyncAtFor(context, lastDeviceAddress, nowSec)
+        }
         // #57 debug: write-health signal for the export. "Last sync" fires even on an empty/failed offload,
         // so it can't distinguish "0 rows because the strap was empty" from "0 rows because writes FAILED".
         // Record the last time rows actually landed, and the last time an offload STALLED on a persist
@@ -11313,15 +11340,13 @@ class WhoopBleClient(
             p.apply()
         }
         // #580: a WHOOP 5/MG whose firmware serves no history offload (acks SEND_HISTORICAL_DATA but emits
-        // zero type-0x2F frames) times out every session — but that's NOT a failure: live HR streams fine,
-        // the offload is just experimental on that firmware. "Banked" = this offload made ANY offload
-        // progress (frames routed, rows persisted, or deep packets). On a 5/MG, route the timeout through
-        // the empty-offload tracker so a sustained empty streak reads as "history experimental", not the
-        // WHOOP-4 "strap went quiet" error, and the bounce loop backs off (see keepalive). A WHOOP 4 keeps
-        // the honest "went quiet" error.
+        // zero sensor records) times out every session — but that's NOT a failure: live HR streams fine,
+        // the offload is just experimental on that firmware. Use decoded sensor chunks / persisted rows /
+        // deep packets (not raw offloadFramesThisSession, which counts console/metadata frames) so a
+        // stalled 5/MG emitting console noise cannot reset whoop5EmptyOffload.
         val isWhoop5 = connectedFamily == DeviceFamily.WHOOP5
-        val bankedThisOffload = offloadFramesThisSession > 0 ||
-            backfiller.sessionRowsPersisted > 0 || _state.value.deepPacketsThisSession > 0
+        val bankedThisOffload = decodedChunksThisSession > 0 ||
+            persistedSensorRows || _state.value.deepPacketsThisSession > 0
         var whoop5HistoryExperimental = _state.value.historySyncExperimental
         if (reason == "timeout" && isWhoop5) {
             val crossed = whoop5EmptyOffload.recordOffload(bankedRecords = bankedThisOffload)
@@ -11369,6 +11394,7 @@ class WhoopBleClient(
             "timeout" -> it.copy(
                 backfilling = false,
                 syncChunksThisSession = ackedChunksThisSession,
+                lastSyncAt = if (persistedSensorRows) nowSec else it.lastSyncAt,
                 // #580: on a history-experimental 5/MG this isn't a sync failure — suppress the "went quiet"
                 // error (it's just the empty offload), and surface the experimental flag instead.
                 // #324/#928: a future-dated WHOOP-4 TIMES OUT on its deep future-dated backlog — prefer the
@@ -11401,6 +11427,7 @@ class WhoopBleClient(
             )
         } }
         handler.removeCallbacks(backfillTimeoutRunnable)
+        handler.removeCallbacks(dataRangeGateRunnable)
         backfillDrain.clear()
         closeWhoop5BackfillCapture(flushSummary = true)
         log("Backfill: session ended — reason=$reason" + sessionEndedOutcome(reason, persistedSensorRows))
@@ -12277,6 +12304,7 @@ class WhoopBleClient(
         backfilling = false
         backfillDrain.reset()
         strapNewestTs = null
+        strapOldestTs = null
         strapNewestTsWall = null
         offloadFramesThisSession = 0
         lastOffloadFrameAtMs = 0L   // #174: don't carry a stale cooldown reference into the next session
@@ -12293,6 +12321,8 @@ class WhoopBleClient(
         // don't double-log it here).
         closeWhoop5BackfillCapture(flushSummary = false)
         handler.removeCallbacks(backfillTimeoutRunnable)
+        handler.removeCallbacks(dataRangeGateRunnable)
+        handler.removeCallbacks(whoop5HistoryRetryRunnable)
         stopBackfillTimer()
         stopKeepAlive()
         // The bonded-handshake watchdog (#50) is per-connection — cancel it so a pending bounce can't

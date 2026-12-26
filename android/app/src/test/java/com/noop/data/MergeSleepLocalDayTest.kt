@@ -212,4 +212,13 @@ class MergeSleepLocalDayTest {
         val out = WhoopRepository.mergeSleepRichness(listOf(imp), listOf(comp), ::endDay)
         assertEquals("stage-less import yields to computed-with-stages", listOf(comp.startTs), out.map { it.startTs })
     }
+
+    @Test
+    fun mergeSleepRichness_userEditedComputedBeatsUneditedImport() {
+        fun endDay(s: SleepSession) = (s.endTs / 86_400L).toString()
+        val comp = session(wake - 8 * 3600L, wake, someStages).copy(userEdited = true)
+        val imp = session(wake - 6 * 3600L, wake, someStages)
+        val out = WhoopRepository.mergeSleepRichness(listOf(imp), listOf(comp), ::endDay)
+        assertEquals("user-edited computed night survives unedited import", listOf(comp.startTs), out.map { it.startTs })
+    }
 }

@@ -48,9 +48,12 @@ import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.automirrored.filled.Rule
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.BatteryStd
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.Storage
@@ -61,7 +64,10 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
@@ -167,6 +173,7 @@ internal enum class Destination(
     // Group: Health
     Health("health", R.string.nav_health, Icons.Filled.MonitorHeart),
     Hydration("hydration", R.string.nav_hydration, Icons.Filled.WaterDrop),
+    Nutrition("nutrition", R.string.nav_nutrition, Icons.Filled.Restaurant),
     VitalSigns("vital_signs", R.string.nav_vital_signs, Icons.Filled.HealthAndSafety),
     VitalSignsDetail("vital_detail/{key}", R.string.nav_vital_signs, Icons.Filled.HealthAndSafety),
     LabBook("lab_book", R.string.nav_lab_book, Icons.Filled.HealthAndSafety),
@@ -242,7 +249,7 @@ internal val drawerGroups: List<DrawerGroup> = listOf(
         Destination.Insights, Destination.Explore, Destination.Compare,
     ), defaultExpanded = true),
     DrawerGroup("Body", R.string.more_group_body, listOf(
-        Destination.Live, Destination.Workouts, Destination.Health, Destination.VitalSigns,
+        Destination.Live, Destination.Workouts, Destination.Nutrition, Destination.Health, Destination.VitalSigns,
         Destination.LabBook, Destination.Stress, Destination.Breathe, Destination.Intervals,
         Destination.Rhythm,
     ), defaultExpanded = true),
@@ -670,6 +677,7 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
                         // #627: the journal-reminder card opens the journal (hosted in Insights), same
                         // destination the Sleep screen's morning sheet uses.
                         onOpenJournal = { nav.navigateTopLevel(Destination.Insights.route) },
+                        onOpenNutrition = { nav.navigate(Destination.Nutrition.route) },
                     )
                 }
                 composable(Destination.Live.route) {
@@ -737,6 +745,7 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
                     )
                 }
                 composable(Destination.Hydration.route) { HydrationScreen(viewModel) }
+                composable(Destination.Nutrition.route) { NutritionScreen(viewModel) }
                 composable(Destination.VitalSigns.route) {
                     VitalSignsScreen(
                         vm = viewModel,
@@ -992,6 +1001,21 @@ private fun MoreScreen(onNavigate: (String) -> Unit) {
     // it visibly "lost" the theme. SharedPreferences isn't reactive; read once like the other tabs.
     val showDayCycleBackground = remember { NoopPrefs.showDayCycleBackground(context) }
     val skyBehindCards = remember { NoopPrefs.skyBehindCards(context) }
+    var searchQuery by remember { mutableStateOf("") }
+    val trimmedQuery = searchQuery.trim()
+    val isSearching = trimmedQuery.isNotEmpty()
+    val resolvedGroups = drawerGroups.map { group ->
+        group to group.items.map { dest -> dest to stringResource(dest.titleRes) }
+    }
+    val visibleGroups = if (isSearching) {
+        resolvedGroups.mapNotNull { (group, labeled) ->
+            val hits = labeled.filter { (_, title) -> title.contains(trimmedQuery, ignoreCase = true) }.map { it.first }
+            if (hits.isEmpty()) null else group to hits
+        }
+    } else {
+        resolvedGroups.map { (group, labeled) -> group to labeled.map { it.first } }
+    }
+
     ScreenScaffold(
         title = uiString(R.string.l10n_app_root_more_4bab2d8f),
         subtitle = "Everything else, one tap away",
@@ -999,33 +1023,89 @@ private fun MoreScreen(onNavigate: (String) -> Unit) {
         // Sky-behind-cards fills the viewport so the transparent cards reveal the sky the whole way down.
         fullBleedBackground = screenBackdropFullBleed(showDayCycleBackground, skyBehindCards),
     ) {
-        // Mirror the iOS More page: each group is a tappable UPPERCASE overline header (with a disclosure
-        // chevron) over a single grouped white NoopCard whose rows are tight (accent icon + title +
-        // chevron) and separated by inset hairlines (NOT loose NavigationDrawerItems on the bare surface).
-        drawerGroups.forEach { group ->
-            val isOpen = expanded[group.header] ?: group.defaultExpanded
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                MoreGroupHeader(
-                    title = stringResource(group.headerRes),
-                    expanded = isOpen,
-                    onToggle = {
-                        expanded[group.header] = !isOpen
-                        // Persist the new open set so the choice survives leaving + re-entering the page
-                        // and relaunch (#860 item 2), mirroring the iOS @AppStorage write.
-                        val open = drawerGroups.map { it.header }.filter { expanded[it] == true }.toSet()
-                        MoreSectionPrefs.write(NoopPrefs.of(context), open)
-                    },
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            shape = RoundedCornerShape(24.dp),
+            placeholder = {
+                Text(
+                    stringResource(R.string.more_search_screens),
+                    style = NoopType.body,
+                    color = Palette.textTertiary,
                 )
-                if (isOpen) {
-                    NoopCard(padding = 0.dp) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            group.items.forEachIndexed { i, dest ->
-                                MoreRow(dest = dest, onClick = { onNavigate(dest.route) })
-                                if (i < group.items.lastIndex) {
-                                    HorizontalDivider(
-                                        color = Palette.hairline,
-                                        modifier = Modifier.padding(start = 50.dp),
-                                    )
+            },
+            leadingIcon = {
+                Icon(
+                    Icons.Filled.Search,
+                    contentDescription = null,
+                    tint = Palette.textSecondary,
+                )
+            },
+            trailingIcon = if (searchQuery.isNotEmpty()) {
+                {
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.l10n_workouts_screen_clear_search_67300d0f),
+                            tint = Palette.textTertiary,
+                        )
+                    }
+                }
+            } else {
+                null
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Palette.textPrimary,
+                unfocusedTextColor = Palette.textPrimary,
+                focusedContainerColor = Palette.surfaceRaised.copy(alpha = 0.85f),
+                unfocusedContainerColor = Palette.surfaceRaised.copy(alpha = 0.72f),
+                focusedBorderColor = Palette.accent,
+                unfocusedBorderColor = Palette.hairline,
+                cursorColor = Palette.accent,
+            ),
+        )
+
+        if (visibleGroups.isEmpty()) {
+            NoopCard {
+                Text(
+                    stringResource(R.string.more_no_matching_screens),
+                    style = NoopType.subhead,
+                    color = Palette.textTertiary,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                )
+            }
+        } else {
+            // Mirror the iOS More page: each group is a tappable UPPERCASE overline header (with a disclosure
+            // chevron) over a single grouped NoopCard whose rows are tight (accent icon + title + chevron)
+            // and separated by inset hairlines. Matching groups auto-expand while searching.
+            visibleGroups.forEach { (group, items) ->
+                val isOpen = isSearching || (expanded[group.header] ?: group.defaultExpanded)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MoreGroupHeader(
+                        title = stringResource(group.headerRes),
+                        expanded = isOpen,
+                        onToggle = {
+                            if (isSearching) return@MoreGroupHeader
+                            expanded[group.header] = !isOpen
+                            // Persist the new open set so the choice survives leaving + re-entering the page
+                            // and relaunch (#860 item 2), mirroring the iOS @AppStorage write.
+                            val open = drawerGroups.map { it.header }.filter { expanded[it] == true }.toSet()
+                            MoreSectionPrefs.write(NoopPrefs.of(context), open)
+                        },
+                    )
+                    if (isOpen) {
+                        NoopCard(padding = 0.dp) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                items.forEachIndexed { i, dest ->
+                                    MoreRow(dest = dest, onClick = { onNavigate(dest.route) })
+                                    if (i < items.lastIndex) {
+                                        HorizontalDivider(
+                                            color = Palette.hairline,
+                                            modifier = Modifier.padding(start = 50.dp),
+                                        )
+                                    }
                                 }
                             }
                         }

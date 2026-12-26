@@ -226,4 +226,12 @@ final class DataRangeTests: XCTestCase {
         XCTAssertTrue(parseFrame(other, family: .whoop4).ok)
         XCTAssertFalse(DataRange.acceptsReply(other, cmdOff: 6, opcode: getDataRangeOpcode, verdictOK: true))
     }
+
+    /// A non-COMMAND_RESPONSE frame (e.g. EVENT 0x30 or HISTORICAL_DATA 0x2F) whose byte at `cmdOff`
+    /// coincidentally equals GET_DATA_RANGE (0x22) must never be treated as a range reply.
+    func testNonCommandResponseFrameWithMatchingByteIsRejected() {
+        let nonCmd = frameFromPayload([0x00, 0x01, 0x02, 0x03], type: 0x30, seq: 1, cmd: getDataRangeOpcode)
+        XCTAssertTrue(parseFrame(nonCmd, family: .whoop4).ok)
+        XCTAssertFalse(DataRange.acceptsReply(nonCmd, cmdOff: 6, opcode: getDataRangeOpcode, verdictOK: true))
+    }
 }

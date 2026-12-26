@@ -324,7 +324,8 @@ final class Backfiller {
     /// Called by BLEManager when the strap signals a historical offload is beginning.
     /// chunkOpen starts TRUE: the high-freq-sync biometric replay streams records immediately and
     /// sends one HISTORY_START then repeated HISTORY_ENDs, so we must accumulate from the outset.
-    func begin(family: DeviceFamily, continuedAfterRows: Bool = false) {
+    func begin(family: DeviceFamily, continuedAfterRows: Bool = false,
+               sessionOldestUnix: Int? = nil, sessionNewestUnix: Int? = nil) {
         self.family = family
         self.continuedAfterRows = continuedAfterRows
         isBackfilling = true
@@ -356,11 +357,11 @@ final class Backfiller {
         spo2Dumped = 0
         spo2DumpedByVersion = [:]
         spo2Examined = 0
-        // #547: the range markers belong to a connection's GET_DATA_RANGE, which BLEManager re-sets per
-        // connect; clear them here so a fresh session never reuses a previous strap's window. BLEManager
-        // re-publishes them as soon as the range reply arrives.
-        sessionOldestUnix = nil
-        sessionNewestUnix = nil
+        // #547: seed the session-relative range markers from this connection's GET_DATA_RANGE (or nil on
+        // a fresh connection before a range reply arrives), so a connect-handshake reply is not wiped
+        // before chunk 1 decodes while a fresh strap never inherits a previous strap's window.
+        self.sessionOldestUnix = sessionOldestUnix
+        self.sessionNewestUnix = sessionNewestUnix
     }
 
     /// Feed one raw BLE frame into the state machine. May trigger async store operations.

@@ -99,4 +99,85 @@ object CoachSuggestions {
         if (values.isEmpty()) return null
         return values.sum() / values.size
     }
+
+    /**
+     * Data-aware starter prompts grounded in the synthesized Daily Brief (Effort Target, Sleep
+     * Debt/Plan, ACWR/training load, and WHOOP 5.0/MG calibration state). Falls back to [fallback]
+     * when there is no daily data yet. Mirrors Swift `CoachSuggestions.smartSuggestions`.
+     */
+    fun smartSuggestions(brief: DailyBriefEngine.Brief): List<String> {
+        if (!brief.hasData) return fallback
+        val chips = mutableListOf<String>()
+
+        val target = brief.effortTarget
+        when {
+            target.zone == EffortTargetEngine.Zone.CALIBRATING -> {
+                if (brief.completeness.findings.any { it.kind == DataCompletenessAdvisor.FindingKind.WHOOP5_CALIBRATION_BUFFER }) {
+                    chips += "Why is my Charge still calibrating on WHOOP 5.0?"
+                } else {
+                    chips += "What should today's training look like while calibrating?"
+                }
+            }
+            EffortTargetEngine.LimitingFactor.ILLNESS_HEADS_UP in target.limitingFactors -> {
+                chips += "My signals show a heads-up — how should I adjust today?"
+            }
+            target.status == EffortTargetEngine.Status.OVER_TARGET -> {
+                chips += "I passed my ${formatWhole(target.targetLow)}-${formatWhole(target.targetHigh)} Effort target — how should I recover?"
+            }
+            target.zone == EffortTargetEngine.Zone.RESTORATIVE -> {
+                chips += "Effort is capped at ${formatWhole(target.targetHigh)} today — plan an active recovery day"
+            }
+            else -> {
+                chips += "Plan a session for my ${formatWhole(target.targetLow)}-${formatWhole(target.targetHigh)} Effort target"
+            }
+        }
+
+        if (brief.sleepDebtMinutes >= 45.0) {
+            chips += "How do I pay down my sleep debt tonight?"
+        }
+        val acwr = brief.readiness.acwr
+        if (acwr != null && acwr >= EffortTargetEngine.acwrWatchThreshold) {
+            chips += "My training load is ramping fast — should I deload?"
+        }
+        if (brief.completeness.tier == DataCompletenessAdvisor.Tier.NEEDS_ATTENTION) {
+            chips += "Why was last night's sleep data incomplete?"
+        }
+
+        if (chips.isEmpty()) return fallback
+        return chips.take(MAX_CHIPS - 1) + stableGeneric
+    }
+
+    /**
+     * Data-aware follow-up chips shown after an assistant reply, tailored to today's active levers.
+     * Mirrors Swift `CoachSuggestions.followUpSuggestions`.
+     */
+    fun followUpSuggestions(brief: DailyBriefEngine.Brief): List<String> {
+        if (!brief.hasData) {
+            return listOf(
+                "Tell me more about that",
+                "What should I do next?",
+                "How does today compare to this week?",
+                "Give me a specific action plan",
+            )
+        }
+        val chips = mutableListOf<String>()
+        chips += "Give me a specific workout for today"
+        if (brief.sleepPlan.debtRepaymentMinutes > 0 || brief.sleepPlan.strainSleepBumpMinutes > 0) {
+            chips += "How do I hit tonight's sleep plan?"
+        } else {
+            chips += "How can I improve tomorrow's Charge?"
+        }
+        if (brief.trainingLoad.isAvailable) {
+            chips += "Plan my training load for the next 7 days"
+        } else {
+            chips += "How does today compare to this week?"
+        }
+        chips += "Give me a specific action plan"
+        return chips.take(MAX_CHIPS)
+    }
+
+    private fun formatWhole(value: Double): Int {
+        val sign = if (value < 0.0) -1 else 1
+        return sign * kotlin.math.floor(kotlin.math.abs(value) + 0.5).toInt()
+    }
 }

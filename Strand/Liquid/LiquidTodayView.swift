@@ -369,6 +369,13 @@ struct LiquidTodayView: View {
                         case .hero:
                             heroCard
                             if chargeLegacyRRGap { ChargeLegacyRRGapNote() }
+                            NutritionTodaySection(
+                                selectedDayKey: selectedDayKey,
+                                preloadedBurnedByDay: caloriesCount.map { [selectedDayKey: Int($0.rounded())] } ?? [:],
+                                preloadedWorkouts: workouts,
+                                showOpenFullLogLink: true,
+                                respectShowOnTodayToggle: true
+                            )
                         case .liveSession: if liveSessionsBeta { liveSessionStartRow }
                         case .synthesis: synthesisSection
                         case .keyMetrics: keyMetricsSection

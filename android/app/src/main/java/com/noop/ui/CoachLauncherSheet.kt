@@ -41,6 +41,7 @@ import com.noop.R
 @Composable
 fun CoachLauncherSheet(
     isConfigured: Boolean,
+    suggestions: List<String> = CoachPrompts.SUGGESTIONS,
     onPick: (String) -> Unit,
     onSetup: () -> Unit,
     onDismiss: () -> Unit,
@@ -65,7 +66,7 @@ fun CoachLauncherSheet(
                 color = Palette.textTertiary,
             )
             if (isConfigured) {
-                CoachPrompts.SUGGESTIONS.forEach { prompt ->
+                suggestions.forEach { prompt ->
                     PromptRow(prompt = prompt, onClick = { onPick(prompt) })
                 }
             } else {

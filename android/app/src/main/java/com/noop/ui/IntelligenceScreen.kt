@@ -67,8 +67,9 @@ fun IntelligenceScreen(vm: AppViewModel) {
         }
     }
 
-    // Effort display scale (#268) — routes every Effort value/label on this screen. Display-only.
-    val effortScale = UnitPrefs.effortScale(LocalContext.current)
+    val context = LocalContext.current
+    val effortScale = UnitPrefs.effortScale(context)
+    val profileAge = remember(context) { ProfileStore.from(context).age }
 
     // Newest first for the per-day list (macOS ForEach renders most-recent at top).
     val ordered = remember(days) { days.reversed() }
@@ -76,17 +77,24 @@ fun IntelligenceScreen(vm: AppViewModel) {
     // Evening forecast of tomorrow-morning Charge from tonight's known levers. `days` is
     // already OLDEST→NEWEST (what the forecaster wants); today's Effort is the newest day.
     // null (and the card hidden) until there are enough scored nights to anchor honestly.
-    val forecast = remember(days) {
+    val forecast = remember(days, profileAge) {
         val charge = days.mapNotNull { it.recovery }
         val effort = days.mapNotNull { it.strain }
-        val sleeps = days.mapNotNull { it.totalSleepMin }
-        val plannedHours = if (sleeps.isEmpty()) RecoveryForecaster.defaultNeedHours
+        val sleeps = days.mapNotNull { it.totalSleepMin }.filter { it > 0.0 }
+        val nightlyHours = sleeps.map { it / 60.0 }
+        val personalNeedHours = com.noop.analytics.RestScorer.personalizedNeedHours(
+            nightlyHours = nightlyHours,
+            age = profileAge,
+        )
+        val plannedHours = if (sleeps.isEmpty()) personalNeedHours
             else (sleeps.sum() / sleeps.size) / 60.0
         RecoveryForecaster.forecast(
             recentCharge = charge,
             recentEffort = effort,
             todayEffort = ordered.firstOrNull()?.strain,
             plannedSleepHours = plannedHours,
+            needHours = personalNeedHours,
+            needNights = nightlyHours.size,
         )
     }
 

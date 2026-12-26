@@ -1397,14 +1397,14 @@ final class Repository: ObservableObject {
         // ids even when the recorded bounds differ slightly.
         let imported = Self.dedupBlocks(await unionRawSleepBlocks(store: store, ids: rawIds, from: lo, to: hi))
         let computed = Self.dedupBlocks(await unionRawSleepBlocks(store: store, ids: rawComputedIds, from: lo, to: hi))
-        let cal = Calendar.current
-        func endDay(_ s: CachedSleepSession) -> Date {
-            cal.startOfDay(for: Date(timeIntervalSince1970: TimeInterval(s.endTs)))
-        }
-        var importedDays = Set<Date>()
-        for s in imported { importedDays.insert(endDay(s)) }
-        let computedKept = computed.filter { !importedDays.contains(endDay($0)) }
-        return (imported + computedKept).sorted { $0.effectiveStartTs < $1.effectiveStartTs }
+        let fmt = DateFormatter()
+        fmt.calendar = Calendar.current
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.timeZone = TimeZone.current
+        fmt.dateFormat = "yyyy-MM-dd"
+        return SleepMerge.merge(imported: imported, computed: computed) { s in
+            fmt.string(from: Date(timeIntervalSince1970: TimeInterval(s.endTs)))
+        }.sorted { $0.effectiveStartTs < $1.effectiveStartTs }
     }
 
     /// The persisted per-epoch MOTION series for each of `starts` (detected session start keys), keyed by
@@ -1555,17 +1555,27 @@ final class Repository: ObservableObject {
         let stagesJSON = await restageFromRaw(start: safeStartTs, end: safeEndTs)
             ?? SleepWindowReclip.reclip(stagesJSON: storedStagesJSON, sessionStart: detectedStartTs,
                                         oldEnd: oldEndTs, newStart: safeStartTs, newEnd: safeEndTs)
-        // Apply to the source that actually OWNS this block, resolved against every namespace the Sleep
-        // tab can display (computed precedence preserved by ordering). Stop at the first source that
-        // matched, so a coincidental same-startTs row in another namespace never takes a second edit —
-        // and, unlike the old computed-then-active pair, a night under the canonical source is reached.
-        for ownerDeviceId in sleepOwnerIds {
+        // Apply to the source that actually OWNS this block, resolved against every registered and
+        // canonical namespace the Sleep tab can display (computed precedence preserved by ordering).
+        var ownerIds: [String] = []
+        for id in rawComputedReadIds(store: store) + rawPhysiologyReadIds(store: store) + sleepOwnerIds {
+            if !ownerIds.contains(id) { ownerIds.append(id) }
+        }
+        var totalChanged = 0
+        for ownerDeviceId in ownerIds {
             let changed = (try? await store.applySleepEdit(
                 deviceId: ownerDeviceId, detectedStartTs: detectedStartTs,
                 newStartTs: safeStartTs, newEndTs: safeEndTs, stagesJSON: stagesJSON)) ?? 0
-            if changed > 0 { break }
+            if changed > 0 {
+                totalChanged += changed
+                break
+            }
         }
+        let seqBefore = refreshSeq
         await refresh()
+        if totalChanged > 0 && refreshSeq == seqBefore {
+            refreshSeq &+= 1
+        }
     }
 
     /// Delete ONE sleep session: the `editSleepTimes` path minus the re-stage/re-insert, so the user can
@@ -1603,13 +1613,25 @@ final class Repository: ObservableObject {
                                                              to: dismissedSleepSpans)
         }
         // Delete from the same union of possible owners the Sleep tab reads from, first match wins —
-        // so a night under the canonical source (post strap re-add) is actually removed, not no-op'd.
-        for ownerDeviceId in sleepOwnerIds {
+        // so a night under any registered/archived strap id is actually removed, not no-op'd.
+        var ownerIds: [String] = []
+        for id in rawComputedReadIds(store: store) + rawPhysiologyReadIds(store: store) + sleepOwnerIds {
+            if !ownerIds.contains(id) { ownerIds.append(id) }
+        }
+        var totalDeleted = 0
+        for ownerDeviceId in ownerIds {
             let deleted = (try? await store.deleteSleepSession(
                 deviceId: ownerDeviceId, startTs: detectedStartTs)) ?? 0
-            if deleted > 0 { break }
+            if deleted > 0 {
+                totalDeleted += deleted
+                break
+            }
         }
+        let seqBefore = refreshSeq
         await refresh()
+        if totalDeleted > 0 && refreshSeq == seqBefore {
+            refreshSeq &+= 1
+        }
         return snapshot
     }
 
@@ -2070,6 +2092,15 @@ final class Repository: ObservableObject {
         let devices = (try? DeviceRegistryStore(dbQueue: store.registryWriter).all()) ?? []
         let d = devices.first(where: { $0.id == deviceId })
         return DeviceFamily.isWhoop5Registry(model: d?.model, brand: d?.brand)
+    }
+
+    /// Resolve the active strap's WHOOP hardware family (.whoop4 / .whoop5), or nil for a
+    /// non-WHOOP wearable (e.g. Oura) or when no store is open yet.
+    func activeDeviceFamily() -> DeviceFamily? {
+        guard let store else { return nil }
+        let devices = (try? DeviceRegistryStore(dbQueue: store.registryWriter).all()) ?? []
+        let d = devices.first(where: { $0.id == deviceId })
+        return DeviceFamily.forRegistryDevice(model: d?.model, brand: d?.brand)
     }
 
     /// The active device's registry display name (nickname, else "Brand Model") for a screen that names

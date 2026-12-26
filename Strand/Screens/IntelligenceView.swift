@@ -11,6 +11,7 @@ import StrandAnalytics
 /// tigercraft4's PR #1018 (marked needs_review — machine ES→PT conversion pending native review).
 struct IntelligenceView: View {
     @EnvironmentObject var intelligence: IntelligenceEngine
+    @EnvironmentObject var profile: ProfileStore
     // NOTE: IntelligenceView deliberately does NOT observe `LiveState`. A connected strap publishes at
     // ~1 Hz, which would re-evaluate this body (and its lazy By-Day list) on every tick. The only live
     // dependency — the "Syncing strap history…" note shown over the empty state — owns its OWN
@@ -129,13 +130,20 @@ struct IntelligenceView: View {
         let effort = intelligence.results.compactMap { $0.strain }.reversed()
         // Planned sleep tonight = the recent typical night (the honest "if you sleep ~Xh"
         // assumption surfaced in the card), from the scored nights that have a sleep total.
-        let sleeps = intelligence.results.compactMap { $0.sleepMin }
-        let plannedHours = sleeps.isEmpty ? RecoveryForecaster.defaultNeedHours
+        let sleeps = intelligence.results.compactMap { $0.sleepMin }.filter { $0 > 0 }
+        let nightlyHours = sleeps.map { $0 / 60.0 }
+        let personalNeedHours = AnalyticsEngine.Rest.personalizedNeedHours(
+            nightlyHours: nightlyHours,
+            age: profile.age
+        )
+        let plannedHours = sleeps.isEmpty ? personalNeedHours
             : (sleeps.reduce(0, +) / Double(sleeps.count)) / 60.0
         return RecoveryForecaster.forecast(recentCharge: Array(charge),
                                            recentEffort: Array(effort),
                                            todayEffort: intelligence.results.first?.strain,
-                                           plannedSleepHours: plannedHours)
+                                           plannedSleepHours: plannedHours,
+                                           needHours: personalNeedHours,
+                                           needNights: nightlyHours.count)
     }
 
     /// The forecast hero — tomorrow-morning Charge as the canonical liquid `LiquidVessel` gauge in the

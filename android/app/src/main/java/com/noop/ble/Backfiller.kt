@@ -351,7 +351,12 @@ class Backfiller(
      * HISTORY_START then repeated HISTORY_ENDs, so we must accumulate from the outset.
      * Port of Swift `begin()`.
      */
-    fun begin(family: DeviceFamily = DeviceFamily.WHOOP4, continuedAfterRows: Boolean = false) {
+    fun begin(
+        family: DeviceFamily = DeviceFamily.WHOOP4,
+        continuedAfterRows: Boolean = false,
+        sessionOldestUnix: Long? = null,
+        sessionNewestUnix: Long? = null,
+    ) {
         this.family = family
         this.continuedAfterRows = continuedAfterRows
         isBackfilling = true
@@ -384,11 +389,11 @@ class Backfiller(
         sessionDroppedImplausible = 0
         sessionUnhandledPacketTypes.clear()   // #891: a second offload must re-log its first sighting
         sessionDynAccel = DynAccelDiag()
-        // #547: the range markers belong to a connection's GET_DATA_RANGE, which the client re-sets per
-        // connect; clear them so a fresh session never reuses a previous strap's window (the client
-        // re-publishes them as soon as the range reply arrives).
-        sessionOldestUnix = null
-        sessionNewestUnix = null
+        // #547: seed the session-relative range markers from this connection's GET_DATA_RANGE (or null
+        // on a fresh connection before a range reply arrives), so a connect-handshake reply is not wiped
+        // before chunk 1 decodes while a fresh strap never inherits a previous strap's window.
+        this.sessionOldestUnix = sessionOldestUnix
+        this.sessionNewestUnix = sessionNewestUnix
         synchronized(chunkLock) {
             chunk.clear()
             chunkOpen = true

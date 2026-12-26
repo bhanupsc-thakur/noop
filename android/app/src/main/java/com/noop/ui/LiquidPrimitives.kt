@@ -52,10 +52,10 @@ import androidx.compose.ui.unit.dp
 
 // MARK: - The heart-rate pink (LiquidThread's default tint)
 //
-// The mockup's #ff6b81 — the iOS LiquidThread default `Color(.sRGB, red: 1, green: 107/255, blue: 129/255)`.
-// A fixed brand literal (NOT a theme token) on iOS, so it ports as-is: the HR thread reads the same coral
-// pink on every platform and both schemes, matching LiquidThread's iOS default exactly.
-val liquidHeartPink: Color = Color(red = 1f, green = 107f / 255f, blue = 129f / 255f, alpha = 1f)
+// Adaptive light/dark parity with Apple StrandPalette.liquidHeart (light #D94C64, dark #FF6B81),
+// resolving via Palette.isLight snapshot state so Compose Canvas & UI react automatically.
+val liquidHeartPink: Color
+    get() = if (Palette.isLight) Color(0xFFD94C64) else Color(0xFFFF6B81)
 
 // MARK: - LiquidVessel — a circular liquid gauge
 

@@ -90,11 +90,12 @@ struct TrainingLoadChart: View {
                             .position(x: cx, y: pyCTL + plot.minY)
                         HighlightDot(color: StrandPalette.strain100)
                             .position(x: cx, y: pyATL + plot.minY)
+                        let formText = String(format: "%+.1f", p.ctl - p.atl)
                         PositionedTooltip(
                             anchor: CGPoint(x: cx, y: min(pyCTL, pyATL) + plot.minY),
                             container: geo.size,
                             tooltip: ChartTooltip(
-                                value: String(localized: "CTL \(fmt(p.ctl)) · ATL \(fmt(p.atl))"),
+                                value: String(localized: "CTL \(fmt(p.ctl)) · ATL \(fmt(p.atl)) · Form \(formText)"),
                                 label: Self.tooltipDateFormatter.string(from: p.date)
                             )
                         )
@@ -103,6 +104,7 @@ struct TrainingLoadChart: View {
                 .animation(StrandMotion.fade, value: hoverX)
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
                 .contentShape(Rectangle())
+                .noopChartTouchScrub(enabled: true, hoverX: $hoverX)
                 .onContinuousHover(coordinateSpace: .local) { phase in
                     // Non-animating transaction: otherwise crossing the plot edge re-runs the line's
                     // draw-on animation and flickers the curve (mirrors TrendChart #104).
